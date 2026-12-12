@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -217,7 +218,7 @@ private fun ConversationsScreen(
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-                modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 12.dp)
+                modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 2.dp)
             )
 
             Box(
@@ -229,9 +230,10 @@ private fun ConversationsScreen(
                 val titleOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
                 Row(
                     modifier = Modifier
+                        .wrapContentWidth(unbounded = true)
                         .graphicsLayer {
-                            // Keep the pivot strip's slower parallax motion, without fixed-width tab slots.
-                            translationX = -titleOffset * 112.dp.toPx()
+                            // Move the measured, full-width pivot strip more slowly than the pages.
+                            translationX = -titleOffset * 160.dp.toPx()
                         },
                     horizontalArrangement = Arrangement.spacedBy(22.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -239,8 +241,8 @@ private fun ConversationsScreen(
                     tabs.forEachIndexed { index, label ->
                         Text(
                             text = label,
-                            fontSize = 64.sp,
-                            lineHeight = 70.sp,
+                            fontSize = 72.sp,
+                            lineHeight = 78.sp,
                             letterSpacing = (-2).sp,
                             fontWeight = FontWeight.Light,
                             color = MaterialTheme.colorScheme.onBackground.copy(
