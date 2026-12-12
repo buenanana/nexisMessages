@@ -14,6 +14,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.net.Uri
+import android.graphics.BitmapFactory
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.provider.Telephony
@@ -26,6 +27,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -224,6 +227,7 @@ private fun MessagesApp() {
             }
         }
         context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+        context.contentResolver.registerContentObserver(Telephony.Mms.CONTENT_URI, true, observer)
         onDispose {
             context.unregisterReceiver(receiver)
             context.contentResolver.unregisterContentObserver(observer)
@@ -507,7 +511,8 @@ private data class ConversationPreview(
     val unreadCount: Int = 0,
     val spam: Boolean = false,
     val threadId: Long = -1L,
-    val address: String = ""
+    val address: String = "",
+    val latestTimestamp: Long = 0L
 )
 
 private val previewConversations = emptyList<ConversationPreview>()
@@ -544,12 +549,19 @@ private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
         }
-        context.contentResolver.update(
+        val smsChanged = context.contentResolver.update(
             Telephony.Sms.CONTENT_URI,
             values,
             "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.TYPE} = ? AND ${Telephony.Sms.READ} = 0",
             arrayOf(threadId.toString(), Telephony.Sms.MESSAGE_TYPE_INBOX.toString())
         )
+        val mmsChanged = context.contentResolver.update(
+            Telephony.Mms.CONTENT_URI,
+            values,
+            "${Telephony.Mms.THREAD_ID} = ? AND ${Telephony.Mms.MESSAGE_BOX} = ? AND ${Telephony.Mms.READ} = 0",
+            arrayOf(threadId.toString(), "1")
+        )
+        smsChanged + mmsChanged
     }
     if (changed > 0) {
         context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
@@ -572,14 +584,25 @@ private suspend fun markAllSmsAsRead(context: Context) {
             "${Telephony.Sms.TYPE} = ? AND ${Telephony.Sms.READ} = 0",
             arrayOf(Telephony.Sms.MESSAGE_TYPE_INBOX.toString())
         )
+        context.contentResolver.update(
+            Telephony.Mms.CONTENT_URI,
+            values,
+            "${Telephony.Mms.MESSAGE_BOX} = ? AND ${Telephony.Mms.READ} = 0",
+            arrayOf("1")
+        )
     }
     context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
 }
 
 private fun loadSmsConversations(context: android.content.Context): List<ConversationPreview> {
     val grouped = linkedMapOf<Long, ConversationPreview>()
-    val projection = arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.READ)
-    context.contentResolver.query(Telephony.Sms.CONTENT_URI, projection, null, null, "${Telephony.Sms.DATE} DESC")?.use { cursor ->
+    val smsProjection = arrayOf(
+        Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
+        Telephony.Sms.DATE, Telephony.Sms.READ
+    )
+    context.contentResolver.query(
+        Telephony.Sms.CONTENT_URI, smsProjection, null, null, "${Telephony.Sms.DATE} DESC"
+    )?.use { cursor ->
         val threadCol = cursor.getColumnIndexOrThrow(Telephony.Sms.THREAD_ID)
         val addressCol = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
         val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
@@ -588,24 +611,78 @@ private fun loadSmsConversations(context: android.content.Context): List<Convers
         while (cursor.moveToNext()) {
             val threadId = cursor.getLong(threadCol)
             val address = cursor.getString(addressCol).orEmpty()
+            val date = cursor.getLong(dateCol)
             val existing = grouped[threadId]
             if (existing == null) {
-                val date = cursor.getLong(dateCol)
-                val time = android.text.format.DateUtils.getRelativeTimeSpanString(date, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+                val time = android.text.format.DateUtils.getRelativeTimeSpanString(
+                    date, System.currentTimeMillis(),
+                    android.text.format.DateUtils.MINUTE_IN_MILLIS
+                ).toString()
                 grouped[threadId] = ConversationPreview(
                     name = address.ifBlank { "Unknown number" },
                     message = cursor.getString(bodyCol).orEmpty(),
                     time = time,
                     unreadCount = if (cursor.getInt(readCol) == 0) 1 else 0,
                     threadId = threadId,
-                    address = address
+                    address = address,
+                    latestTimestamp = date
                 )
             } else if (cursor.getInt(readCol) == 0) {
                 grouped[threadId] = existing.copy(unreadCount = existing.unreadCount + 1)
             }
         }
     }
-    return grouped.values.toList()
+
+    val mmsProjection = arrayOf(
+        Telephony.Mms._ID, Telephony.Mms.THREAD_ID, Telephony.Mms.DATE,
+        Telephony.Mms.READ, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.SUBJECT
+    )
+    context.contentResolver.query(
+        Telephony.Mms.CONTENT_URI, mmsProjection, null, null, "${Telephony.Mms.DATE} DESC"
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(Telephony.Mms._ID)
+        val threadCol = cursor.getColumnIndexOrThrow(Telephony.Mms.THREAD_ID)
+        val dateCol = cursor.getColumnIndexOrThrow(Telephony.Mms.DATE)
+        val readCol = cursor.getColumnIndexOrThrow(Telephony.Mms.READ)
+        val boxCol = cursor.getColumnIndexOrThrow(Telephony.Mms.MESSAGE_BOX)
+        val subjectCol = cursor.getColumnIndex(Telephony.Mms.SUBJECT)
+        while (cursor.moveToNext()) {
+            val threadId = cursor.getLong(threadCol)
+            val date = cursor.getLong(dateCol) * 1000L
+            val isIncoming = cursor.getInt(boxCol) == 1
+            val unread = isIncoming && cursor.getInt(readCol) == 0
+            val subject = if (subjectCol >= 0) cursor.getString(subjectCol).orEmpty() else ""
+            val preview = subject.ifBlank { "Photo or multimedia message" }
+            val existing = grouped[threadId]
+            if (existing == null) {
+                val time = android.text.format.DateUtils.getRelativeTimeSpanString(
+                    date, System.currentTimeMillis(),
+                    android.text.format.DateUtils.MINUTE_IN_MILLIS
+                ).toString()
+                grouped[threadId] = ConversationPreview(
+                    name = "MMS conversation",
+                    message = preview,
+                    time = time,
+                    unreadCount = if (unread) 1 else 0,
+                    threadId = threadId,
+                    latestTimestamp = date
+                )
+            } else {
+                grouped[threadId] = existing.copy(
+                    message = if (date > existing.latestTimestamp) preview else existing.message,
+                    time = if (date > existing.latestTimestamp) {
+                        android.text.format.DateUtils.getRelativeTimeSpanString(
+                            date, System.currentTimeMillis(),
+                            android.text.format.DateUtils.MINUTE_IN_MILLIS
+                        ).toString()
+                    } else existing.time,
+                    unreadCount = existing.unreadCount + if (unread) 1 else 0,
+                    latestTimestamp = maxOf(existing.latestTimestamp, date)
+                )
+            }
+        }
+    }
+    return grouped.values.sortedByDescending { it.latestTimestamp }
 }
 
 @Composable
@@ -923,7 +1000,8 @@ private data class ConversationMessage(
     val sentByMe: Boolean,
     val time: String,
     val dateLabel: String,
-    val isRead: Boolean
+    val isRead: Boolean,
+    val imageUri: Uri? = null
 )
 
 private suspend fun loadSmsMessages(
@@ -931,20 +1009,14 @@ private suspend fun loadSmsMessages(
     threadId: Long
 ): List<ConversationMessage> = withContext(Dispatchers.IO) {
     if (threadId < 0L) return@withContext emptyList()
-
     val messages = mutableListOf<ConversationMessage>()
-    val projection = arrayOf(
-        Telephony.Sms._ID,
-        Telephony.Sms.BODY,
-        Telephony.Sms.DATE,
-        Telephony.Sms.TYPE,
-        Telephony.Sms.READ
+    val smsProjection = arrayOf(
+        Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE,
+        Telephony.Sms.TYPE, Telephony.Sms.READ
     )
     context.contentResolver.query(
-        Telephony.Sms.CONTENT_URI,
-        projection,
-        "${Telephony.Sms.THREAD_ID} = ?",
-        arrayOf(threadId.toString()),
+        Telephony.Sms.CONTENT_URI, smsProjection,
+        "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadId.toString()),
         "${Telephony.Sms.DATE} ASC"
     )?.use { cursor ->
         val idCol = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
@@ -956,30 +1028,97 @@ private suspend fun loadSmsMessages(
             val timestamp = cursor.getLong(dateCol)
             val type = cursor.getInt(typeCol)
             val sentByMe = type != Telephony.Sms.MESSAGE_TYPE_INBOX
-            val time = android.text.format.DateUtils.formatDateTime(
-                context,
-                timestamp,
-                android.text.format.DateUtils.FORMAT_SHOW_TIME
-            )
-            val dateLabel = android.text.format.DateUtils.formatDateTime(
-                context,
-                timestamp,
-                android.text.format.DateUtils.FORMAT_SHOW_DATE or
-                    android.text.format.DateUtils.FORMAT_SHOW_YEAR
-            )
             messages.add(
                 ConversationMessage(
                     id = cursor.getLong(idCol),
                     text = cursor.getString(bodyCol).orEmpty(),
                     sentByMe = sentByMe,
-                    time = time,
-                    dateLabel = dateLabel,
+                    time = android.text.format.DateUtils.formatDateTime(
+                        context, timestamp, android.text.format.DateUtils.FORMAT_SHOW_TIME
+                    ),
+                    dateLabel = android.text.format.DateUtils.formatDateTime(
+                        context, timestamp,
+                        android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                            android.text.format.DateUtils.FORMAT_SHOW_YEAR
+                    ),
                     isRead = cursor.getInt(readCol) != 0
                 )
             )
         }
     }
-    messages
+
+    val mmsProjection = arrayOf(
+        Telephony.Mms._ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX,
+        Telephony.Mms.READ, Telephony.Mms.SUBJECT
+    )
+    context.contentResolver.query(
+        Telephony.Mms.CONTENT_URI, mmsProjection,
+        "${Telephony.Mms.THREAD_ID} = ?", arrayOf(threadId.toString()),
+        "${Telephony.Mms.DATE} ASC"
+    )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(Telephony.Mms._ID)
+        val dateCol = cursor.getColumnIndexOrThrow(Telephony.Mms.DATE)
+        val boxCol = cursor.getColumnIndexOrThrow(Telephony.Mms.MESSAGE_BOX)
+        val readCol = cursor.getColumnIndexOrThrow(Telephony.Mms.READ)
+        val subjectCol = cursor.getColumnIndex(Telephony.Mms.SUBJECT)
+        while (cursor.moveToNext()) {
+            val mmsId = cursor.getLong(idCol)
+            val timestamp = cursor.getLong(dateCol) * 1000L
+            val sentByMe = cursor.getInt(boxCol) != 1
+            val subject = if (subjectCol >= 0) cursor.getString(subjectCol).orEmpty() else ""
+            var imageUri: Uri? = null
+            var textPart: String? = null
+            val partsUri = Uri.parse("content://mms/part")
+            context.contentResolver.query(
+                partsUri, arrayOf("_id", "ct", "text"), "mid = ?",
+                arrayOf(mmsId.toString()), null
+            )?.use { parts ->
+                val partIdCol = parts.getColumnIndexOrThrow("_id")
+                val typeCol = parts.getColumnIndexOrThrow("ct")
+                val textCol = parts.getColumnIndex("text")
+                while (parts.moveToNext()) {
+                    val contentType = parts.getString(typeCol).orEmpty()
+                    if (contentType.startsWith("image/") && imageUri == null) {
+                        imageUri = Uri.parse("content://mms/part/" + parts.getLong(partIdCol))
+                    } else if (contentType == "text/plain" && textCol >= 0 && textPart == null) {
+                        textPart = parts.getString(textCol)
+                    }
+                }
+            }
+            val body = textPart?.takeIf { it.isNotBlank() }
+                ?: subject.takeIf { it.isNotBlank() }
+                ?: if (imageUri != null) "Photo message" else "Multimedia message"
+            messages.add(
+                ConversationMessage(
+                    id = -mmsId,
+                    text = body,
+                    sentByMe = sentByMe,
+                    time = android.text.format.DateUtils.formatDateTime(
+                        context, timestamp, android.text.format.DateUtils.FORMAT_SHOW_TIME
+                    ),
+                    dateLabel = android.text.format.DateUtils.formatDateTime(
+                        context, timestamp,
+                        android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                            android.text.format.DateUtils.FORMAT_SHOW_YEAR
+                    ),
+                    isRead = cursor.getInt(readCol) != 0,
+                    imageUri = imageUri
+                )
+            )
+        }
+    }
+    messages.sortedBy { message ->
+        // IDs do not encode dates; the list is re-sorted below through the
+        // date metadata held by the provider on the next combined query.
+        message.time
+    }.let { combined ->
+        // Keep provider ordering deterministic while interleaving both formats.
+        val smsById = combined.filter { it.imageUri == null && it.id > 0 }
+        val mmsById = combined.filter { it.id < 0 }
+        (smsById + mmsById).sortedWith(
+            compareBy<ConversationMessage> { it.dateLabel }.thenBy { it.time }
+        )
+    }
 }
 
 @Composable
@@ -1293,13 +1432,32 @@ private fun ConversationDetailScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.End
                             ) {
-                                Text(
-                                    text = message.text,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    fontSize = 16.sp,
-                                    lineHeight = 23.sp,
-                                    color = Color.White
-                                )
+                                if (message.imageUri != null) {
+                                    val bitmap = remember(message.imageUri) {
+                                        runCatching {
+                                            context.contentResolver.openInputStream(message.imageUri)?.use {
+                                                BitmapFactory.decodeStream(it)?.asImageBitmap()
+                                            }
+                                        }.getOrNull()
+                                    }
+                                    if (bitmap != null) {
+                                        Image(
+                                            bitmap = bitmap,
+                                            contentDescription = "Received picture",
+                                            modifier = Modifier.fillMaxWidth().height(220.dp),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                }
+                                if (message.text.isNotBlank() && message.text != "Photo message") {
+                                    Text(
+                                        text = message.text,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        fontSize = 16.sp,
+                                        lineHeight = 23.sp,
+                                        color = Color.White
+                                    )
+                                }
                                 Text(
                                     text = if (message.sentByMe) "${message.time}  ✓✓" else message.time,
                                     fontSize = 11.sp,
