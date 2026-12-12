@@ -10,8 +10,8 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@drawable/messages_icon"
-        android:roundIcon="@drawable/messages_icon"
+        android:icon="@mipmap/messages_icon"
+        android:roundIcon="@mipmap/messages_icon"
         android:label="nexis Messages"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
