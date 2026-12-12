@@ -33,8 +33,13 @@ import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -547,7 +552,8 @@ private fun ConversationsScreen(
                         else selectedConversations.add(name)
                     },
                     onOpenConversation = onOpenConversation,
-                    onNewMessage = onNewMessage
+                    onNewMessage = onNewMessage,
+                    playEntrance = playEntrance
                 )
             }
         }
@@ -771,7 +777,8 @@ private fun ConversationListPage(
     selectedConversations: List<String>,
     onConversationSelected: (String) -> Unit,
     onOpenConversation: (ConversationPreview) -> Unit,
-    onNewMessage: () -> Unit
+    onNewMessage: () -> Unit,
+    playEntrance: Boolean
 ) {
     val visibleConversations = conversations.filter { conversation ->
         val matchesTab = if (selectedPage == 1) conversation.spam else !conversation.spam
@@ -802,7 +809,8 @@ private fun ConversationListPage(
                     onClick = {
                         if (selectionMode) onConversationSelected(conversation.name)
                         else onOpenConversation(conversation)
-                    }
+                    },
+                    entranceDelay = if (playEntrance) index * 48 else 0
                 )
                 if (index != conversations.lastIndex) {
                     Box(
@@ -823,13 +831,31 @@ private fun ConversationRow(
     conversation: ConversationPreview,
     selectionMode: Boolean,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    entranceDelay: Int = 0
 ) {
+    var rowVisible by remember { mutableStateOf(entranceDelay == 0) }
+    LaunchedEffect(entranceDelay) {
+        if (entranceDelay > 0) { delay(entranceDelay.toLong()); rowVisible = true }
+    }
+    val rowProgress by animateFloatAsState(
+        targetValue = if (rowVisible) 1f else 0f,
+        animationSpec = tween(420, easing = FastOutSlowInEasing),
+        label = "conversationRowEntrance"
+    )
+    val rowDensity = LocalDensity.current.density
     val textColor = MaterialTheme.colorScheme.onBackground
     val secondaryColor = textColor.copy(alpha = 0.58f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = rowProgress
+                translationY = (1f - rowProgress) * 34f * rowDensity
+                translationX = (1f - rowProgress) * -18f * rowDensity
+                rotationY = (1f - rowProgress) * -32f
+                cameraDistance = 18f * rowDensity
+            }
             .clickable(onClick = onClick)
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
             .padding(horizontal = 24.dp, vertical = 17.dp),
@@ -1328,6 +1354,14 @@ private fun ConversationDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    var detailEntrance by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(35); detailEntrance = true }
+    val detailProgress by animateFloatAsState(
+        targetValue = if (detailEntrance) 1f else 0f,
+        animationSpec = tween(360, easing = FastOutSlowInEasing),
+        label = "conversationScreenEntrance"
+    )
+    val detailDensity = LocalDensity.current.density
     var pendingMessage by remember { mutableStateOf<String?>(null) }
     var lastSentBody by remember { mutableStateOf<String?>(null) }
     var lastSentAt by remember { mutableStateOf(0L) }
@@ -1599,6 +1633,12 @@ private fun ConversationDetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .graphicsLayer {
+                    alpha = detailProgress
+                    translationX = (1f - detailProgress) * 38f * detailDensity
+                    rotationY = (1f - detailProgress) * 8f
+                    cameraDistance = 20f * detailDensity
+                }
         ) {
             Row(
                 modifier = Modifier
@@ -1648,9 +1688,22 @@ private fun ConversationDetailScreen(
                         )
                         previousDateLabel = message.dateLabel
                     }
+                    var bubbleVisible by remember(message.id) { mutableStateOf(false) }
+                    LaunchedEffect(message.id) { delay(35); bubbleVisible = true }
+                    val bubbleProgress by animateFloatAsState(
+                        targetValue = if (bubbleVisible) 1f else 0f,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        label = "messageBubbleEntrance"
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .graphicsLayer {
+                                alpha = bubbleProgress
+                                translationY = (1f - bubbleProgress) * 14f * detailDensity
+                                scaleX = 0.97f + 0.03f * bubbleProgress
+                                scaleY = 0.97f + 0.03f * bubbleProgress
+                            }
                             .onGloballyPositioned {
                                 messagePositions[message.id] = it.positionInRoot().y
                             },
