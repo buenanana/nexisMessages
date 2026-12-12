@@ -254,7 +254,10 @@ private fun MessagesApp() {
         })
         selectedConversation != null -> ConversationDetailScreen(
             conversation = selectedConversation!!,
-            onBack = { selectedConversation = null }
+            onBack = {
+                selectedConversation = null
+                smsConversations = loadSmsConversations(context)
+            }
         )
         showCompose -> NewMessageScreen(
             onBack = { showCompose = false },
@@ -617,7 +620,11 @@ private fun loadSmsConversations(context: android.content.Context): List<Convers
                     android.text.format.DateUtils.MINUTE_IN_MILLIS
                 ).toString()
                 grouped[threadId] = ConversationPreview(
-                    name = address.ifBlank { "Unknown number" },
+                    name = if (address.isBlank()) {
+                        "Unknown number"
+                    } else {
+                        resolveContactName(context, address)
+                    },
                     message = cursor.getString(bodyCol).orEmpty(),
                     time = time,
                     unreadCount = if (cursor.getInt(readCol) == 0) 1 else 0,
