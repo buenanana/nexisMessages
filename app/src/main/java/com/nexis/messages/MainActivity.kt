@@ -906,6 +906,23 @@ private fun ConversationDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    var pendingMessage by remember { mutableStateOf<String?>(null) }
+    var dialogMessage by remember { mutableStateOf<String?>(null) }
+    val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingMessage
+        pendingMessage = null
+        if (granted && !pending.isNullOrBlank()) {
+            if (sendSmsMessage(context, conversation.address, pending)) {
+                draft = ""
+            } else {
+                dialogMessage = "The message couldn't be sent. Check the phone number and mobile service, then try again."
+            }
+        } else if (!granted) {
+            dialogMessage = "SMS sending permission is needed to send messages."
+        }
+    }
     val messages = remember(conversation.threadId) { mutableStateListOf<ConversationMessage>() }
     var refreshToken by remember(conversation.threadId) { mutableIntStateOf(0) }
     DisposableEffect(context, conversation.threadId) {
@@ -928,7 +945,6 @@ private fun ConversationDetailScreen(
     }
     var draft by remember { mutableStateOf("") }
     var overflowOpen by remember { mutableStateOf(false) }
-    var dialogMessage by remember { mutableStateOf<String?>(null) }
     val barColor = Color(0xFF202020)
     val incomingColor = Color(0xFF292929)
     val outgoingColor = Color(0xFF159ED5)
@@ -1001,10 +1017,19 @@ private fun ConversationDetailScreen(
                         onClick = {
                             val message = draft.trim()
                             if (message.isNotEmpty()) {
-                                if (sendSmsMessage(context, conversation.address, message)) {
-                                    draft = ""
+                                val permissionGranted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.SEND_SMS
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (permissionGranted) {
+                                    if (sendSmsMessage(context, conversation.address, message)) {
+                                        draft = ""
+                                    } else {
+                                        dialogMessage = "The message couldn't be sent. Check the phone number and mobile service, then try again."
+                                    }
                                 } else {
-                                    dialogMessage = "The message couldn't be sent. Check the phone number, mobile service, and SMS permissions, then try again."
+                                    pendingMessage = message
+                                    sendSmsPermissionLauncher.launch(Manifest.permission.SEND_SMS)
                                 }
                             }
                         }
