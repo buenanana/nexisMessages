@@ -116,15 +116,36 @@ class MmsDownloadStatusReceiver : BroadcastReceiver() {
             val messageId = messageUri.lastPathSegment.orEmpty()
             val httpStatus = intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, -1)
             val downloadResult = resultCode
-            val partCount = runCatching {
+            val partDetails = mutableListOf<String>()
+            var partQueryError = "none"
+            try {
                 context.contentResolver.query(
                     Uri.parse("content://mms/part"),
-                    arrayOf("_id", "ct"),
-                    "mid = ?",
-                    arrayOf(messageId),
-                    null
-                )?.use { it.count } ?: 0
-            }.getOrDefault(-1)
+                    arrayOf("_id", "ct", "seq", "name", "fn", "_data"),
+                    "mid = ?", arrayOf(messageId), "seq ASC"
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val dataPath = cursor.getString(5)
+                        partDetails += "id=${cursor.getString(0)}, type=${cursor.getString(1)}, seq=${cursor.getString(2)}, namePresent=${!cursor.getString(3).isNullOrBlank()}, filenamePresent=${!cursor.getString(4).isNullOrBlank()}, dataPathPresent=${!dataPath.isNullOrBlank()}"
+                    }
+                } ?: run { partQueryError = "query returned null cursor" }
+            } catch (error: Exception) {
+                partQueryError = "${error.javaClass.name}: ${error.message ?: "(none)"}"
+            }
+            val partCount = partDetails.size
+            val recordDetails = runCatching {
+                context.contentResolver.query(
+                    messageUri,
+                    arrayOf("_id", "m_type", "retr_st", "ct_l", "m_size", "exp", "tr_id"),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) (0 until cursor.columnCount).joinToString("\n") { index ->
+                        val name = cursor.getColumnName(index)
+                        val value = cursor.getString(index)
+                        "$name=${if (name == "ct_l") value?.substringBefore("?") + if (value?.contains("?") == true) " [query redacted]" else "" else value ?: "(null)"}"
+                    } else "(no MMS record row)"
+                } ?: "(null cursor)"
+            }.getOrElse { "QUERY ERROR: ${it.javaClass.name}: ${it.message ?: "(none)"}" }
             val success = downloadResult == Activity.RESULT_OK &&
                 (httpStatus == -1 || httpStatus in 200..299) && partCount > 0
             runCatching {
@@ -142,17 +163,30 @@ class MmsDownloadStatusReceiver : BroadcastReceiver() {
             }
             val diagnostic = when {
                 success -> "Attachment downloaded • $partCount part(s)"
-                downloadResult != Activity.RESULT_OK ->
-                    "Download failed • Android result $downloadResult" +
-                        if (httpStatus >= 0) " • HTTP $httpStatus" else ""
+                downloadResult != Activity.RESULT_OK -> "Download failed • Android result $downloadResult"
                 httpStatus in 300..599 -> "Download failed • HTTP $httpStatus"
-                partCount == 0 -> "Download returned successfully, but no attachment parts were saved" +
-                    if (httpStatus >= 0) " • HTTP $httpStatus" else ""
+                partCount == 0 -> "Download returned successfully, but no attachment parts were saved"
                 else -> "Download incomplete • result $downloadResult • HTTP $httpStatus • parts $partCount"
+            }
+            val report = buildString {
+                appendLine("nexis Messages — MMS diagnostic report")
+                appendLine("Stage: Android download callback")
+                appendLine("Message ID: $messageId")
+                appendLine("Message URI: $messageUri")
+                appendLine("Android result: $downloadResult (${when(downloadResult) { Activity.RESULT_OK -> "RESULT_OK"; 2 -> "MMS_ERROR_INVALID_APN"; 3 -> "MMS_ERROR_UNABLE_CONNECT_MMS"; 4 -> "MMS_ERROR_HTTP_FAILURE"; 5 -> "MMS_ERROR_IO_ERROR"; 6 -> "MMS_ERROR_RETRY"; 7 -> "MMS_ERROR_CONFIGURATION_ERROR"; 8 -> "MMS_ERROR_NO_DATA_NETWORK"; else -> "unknown" }})")
+                appendLine("HTTP status: ${if (httpStatus >= 0) httpStatus else "(not supplied)"}")
+                appendLine("Callback extras: ${intent.extras?.keySet()?.sorted()?.joinToString().orEmpty()}")
+                appendLine("MMS record after callback:")
+                appendLine(recordDetails)
+                appendLine("Attachment part rows ($partCount):")
+                appendLine(partDetails.joinToString("\n").ifBlank { "(none)" })
+                appendLine("Part query error: $partQueryError")
+                appendLine("Note: Android exposes a result code here, not the underlying exception or stack trace.")
             }
             context.getSharedPreferences(MMS_DIAGNOSTICS, Context.MODE_PRIVATE)
                 .edit()
-                .putString(messageId, diagnostic)
+                .putString(messageId, report)
+                .putString("${messageId}_summary", diagnostic)
                 .apply()
         }
         context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))

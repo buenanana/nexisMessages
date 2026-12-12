@@ -5,6 +5,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -1190,7 +1192,7 @@ private suspend fun loadSmsMessages(
                     timestamp = timestamp,
                     imageUris = imageUris,
                     mmsStatusText = context.getSharedPreferences("mms_diagnostics", Context.MODE_PRIVATE)
-                        .getString(mmsId.toString(), null)
+                        .getString("${mmsId}_summary", null)
                 )
             )
         }
@@ -1208,6 +1210,7 @@ private fun ConversationDetailScreen(
     var lastSentBody by remember { mutableStateOf<String?>(null) }
     var lastSentAt by remember { mutableStateOf(0L) }
     var dialogMessage by remember { mutableStateOf<String?>(null) }
+    var diagnosticDialogText by remember { mutableStateOf<String?>(null) }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
     var imageScale by remember { mutableFloatStateOf(1f) }
     var imageOffsetX by remember { mutableFloatStateOf(0f) }
@@ -1580,7 +1583,11 @@ private fun ConversationDetailScreen(
                                 message.mmsStatusText?.let { status ->
                                     Text(
                                         text = status,
-                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).clickable {
+                                            diagnosticDialogText = context.getSharedPreferences(
+                                                "mms_diagnostics", Context.MODE_PRIVATE
+                                            ).getString(message.id.toString(), status)
+                                        },
                                         fontSize = 12.sp,
                                         lineHeight = 16.sp,
                                         color = Color.White.copy(alpha = 0.78f)
@@ -1703,17 +1710,41 @@ private fun ConversationDetailScreen(
         }
     }
 
+    if (diagnosticDialogText != null) {
+        AlertDialog(
+            onDismissRequest = { diagnosticDialogText = null },
+            title = { Text("MMS diagnostic report") },
+            text = {
+                Text(
+                    text = diagnosticDialogText.orEmpty(),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { diagnosticDialogText = null }) { Text("CLOSE") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("MMS diagnostic report", diagnosticDialogText.orEmpty()))
+                    diagnosticDialogText = null
+                    dialogMessage = "MMS diagnostic report copied to clipboard."
+                }) { Text("COPY REPORT") }
+            },
+            containerColor = Color(0xFF303030),
+            textContentColor = Color.White,
+            titleContentColor = Color.White
+        )
+    }
     if (dialogMessage != null) {
         AlertDialog(
             onDismissRequest = { dialogMessage = null },
             confirmButton = {
-                TextButton(onClick = { dialogMessage = null }) {
-                    Text(text = "OK")
-                }
+                TextButton(onClick = { dialogMessage = null }) { Text(text = "OK") }
             },
-            text = {
-                Text(text = dialogMessage ?: "")
-            },
+            text = { Text(text = dialogMessage ?: "") },
             containerColor = Color(0xFF303030),
             textContentColor = Color.White,
             titleContentColor = Color.White
