@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -221,43 +220,36 @@ private fun ConversationsScreen(
                 modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 12.dp)
             )
 
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(76.dp)
+                    .height(88.dp)
                     .clipToBounds()
             ) {
                 val titleOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
                 Row(
                     modifier = Modifier
-                        .width(540.dp)
                         .graphicsLayer {
-                            // The pivot title travels more slowly than the page content.
-                            translationX = -titleOffset * 180.dp.toPx()
-                        }
+                            // Keep the pivot strip's slower parallax motion, without fixed-width tab slots.
+                            translationX = -titleOffset * 112.dp.toPx()
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEachIndexed { index, label ->
-                        Box(
-                            modifier = Modifier
-                                .width(180.dp)
-                                .height(72.dp)
-                                .clickable {
-                                    scope.launch { pagerState.animateScrollToPage(index) }
-                                }
-                                .padding(start = 0.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 50.sp,
-                                lineHeight = 56.sp,
-                                letterSpacing = (-1.5).sp,
-                                fontWeight = FontWeight.Light,
-                                color = MaterialTheme.colorScheme.onBackground.copy(
-                                    alpha = if (pagerState.currentPage == index) 1f else 0.55f
-                                )
-                            )
-                        }
+                        Text(
+                            text = label,
+                            fontSize = 64.sp,
+                            lineHeight = 70.sp,
+                            letterSpacing = (-2).sp,
+                            fontWeight = FontWeight.Light,
+                            color = MaterialTheme.colorScheme.onBackground.copy(
+                                alpha = if (pagerState.currentPage == index) 1f else 0.55f
+                            ),
+                            modifier = Modifier.clickable {
+                                scope.launch { pagerState.animateScrollToPage(index) }
+                            }
+                        )
                     }
                 }
             }
