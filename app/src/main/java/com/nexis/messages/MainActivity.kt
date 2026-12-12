@@ -107,6 +107,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val WRITE_SMS_PERMISSION = "android.permission.WRITE_SMS"
 
 @Composable
 private fun Icon(
@@ -191,14 +192,14 @@ private fun MessagesApp() {
     var hasSmsPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SMS) == PackageManager.PERMISSION_GRANTED
+                ContextCompat.checkSelfPermission(context, WRITE_SMS_PERMISSION) == PackageManager.PERMISSION_GRANTED
         )
     }
     var smsConversations by remember { mutableStateOf<List<ConversationPreview>>(emptyList()) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
         hasSmsPermission =
             results[Manifest.permission.READ_SMS] == true &&
-                results[Manifest.permission.WRITE_SMS] == true
+                results[WRITE_SMS_PERMISSION] == true
         if (hasSmsPermission) smsConversations = loadSmsConversations(context)
     }
     LaunchedEffect(hasSmsPermission) {
@@ -234,7 +235,7 @@ private fun MessagesApp() {
 
     when {
         !hasSmsPermission -> SmsPermissionScreen(onRequestPermission = {
-            permissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.WRITE_SMS))
+            permissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, WRITE_SMS_PERMISSION))
         })
         selectedConversation != null -> ConversationDetailScreen(
             conversation = selectedConversation!!,
@@ -535,7 +536,7 @@ private fun SmsPermissionScreen(onRequestPermission: () -> Unit) {
 
 private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
     if (threadId < 0L ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SMS) != PackageManager.PERMISSION_GRANTED
+        ContextCompat.checkSelfPermission(context, WRITE_SMS_PERMISSION) != PackageManager.PERMISSION_GRANTED
     ) return
 
     val changed = withContext(Dispatchers.IO) {
@@ -556,7 +557,7 @@ private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
 }
 
 private suspend fun markAllSmsAsRead(context: Context) {
-    if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SMS) != PackageManager.PERMISSION_GRANTED) {
+    if (ContextCompat.checkSelfPermission(context, WRITE_SMS_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
         return
     }
 
