@@ -33,6 +33,8 @@ import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -60,7 +62,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -119,6 +121,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import com.nexis.messages.ui.theme.NexisMessagesTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -248,6 +251,7 @@ private fun MessagesApp() {
     var showCompose by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedConversation by remember { mutableStateOf<ConversationPreview?>(null) }
+    var hasPlayedHomeEntrance by remember { mutableStateOf(false) }
 
     when {
         !hasSmsPermission -> SmsPermissionScreen(onRequestPermission = {
@@ -272,7 +276,9 @@ private fun MessagesApp() {
             conversationsFromSms = smsConversations,
             onTabSelected = { selectedTab = it },
             onNewMessage = { showCompose = true },
-            onOpenConversation = { selectedConversation = it }
+            onOpenConversation = { selectedConversation = it },
+            playEntrance = !hasPlayedHomeEntrance,
+            onEntranceStarted = { hasPlayedHomeEntrance = true }
         )
     }
 }
@@ -283,7 +289,9 @@ private fun ConversationsScreen(
     conversationsFromSms: List<ConversationPreview>,
     onTabSelected: (Int) -> Unit,
     onNewMessage: () -> Unit,
-    onOpenConversation: (ConversationPreview) -> Unit
+    onOpenConversation: (ConversationPreview) -> Unit,
+    playEntrance: Boolean,
+    onEntranceStarted: () -> Unit
 ) {
     val context = LocalContext.current
     val tabs = listOf("threads", "spam")
@@ -304,6 +312,35 @@ private fun ConversationsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var selectedMenuItem by remember { mutableStateOf<String?>(null) }
+    var entranceStarted by remember { mutableStateOf(!playEntrance) }
+    LaunchedEffect(Unit) {
+        if (playEntrance) {
+            onEntranceStarted()
+            delay(60)
+        }
+        entranceStarted = true
+    }
+    val titleEntrance by animateFloatAsState(
+        targetValue = if (entranceStarted) 1f else 0f,
+        animationSpec = tween(durationMillis = 480),
+        label = "homeTitleEntrance"
+    )
+    val tabsEntrance by animateFloatAsState(
+        targetValue = if (entranceStarted) 1f else 0f,
+        animationSpec = tween(durationMillis = 520, delayMillis = 90),
+        label = "homeTabsEntrance"
+    )
+    val contentEntrance by animateFloatAsState(
+        targetValue = if (entranceStarted) 1f else 0f,
+        animationSpec = tween(durationMillis = 560, delayMillis = 180),
+        label = "homeContentEntrance"
+    )
+    val actionBarEntrance by animateFloatAsState(
+        targetValue = if (entranceStarted) 1f else 0f,
+        animationSpec = tween(durationMillis = 500, delayMillis = 250),
+        label = "homeActionBarEntrance"
+    )
+    val density = LocalDensity.current.density
 
     LaunchedEffect(selectedTab) {
         if (pagerState.currentPage != selectedTab) {
@@ -322,7 +359,14 @@ private fun ConversationsScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            Column {
+            Column(
+                modifier = Modifier.graphicsLayer {
+                    alpha = actionBarEntrance
+                    translationY = (1f - actionBarEntrance) * 30f * density
+                    rotationX = (1f - actionBarEntrance) * -55f
+                    cameraDistance = 16f * density
+                }
+            ) {
                 if (menuExpanded) {
                     Column(
                         modifier = Modifier
@@ -404,7 +448,14 @@ private fun ConversationsScreen(
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-                modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 2.dp)
+                modifier = Modifier
+                    .padding(start = 24.dp, top = 24.dp, bottom = 2.dp)
+                    .graphicsLayer {
+                        alpha = titleEntrance
+                        translationY = (1f - titleEntrance) * 22f * density
+                        rotationX = (1f - titleEntrance) * -65f
+                        cameraDistance = 16f * density
+                    }
             )
 
             Box(
@@ -412,6 +463,12 @@ private fun ConversationsScreen(
                     .fillMaxWidth()
                     .height(88.dp)
                     .clipToBounds()
+                    .graphicsLayer {
+                        alpha = tabsEntrance
+                        translationY = (1f - tabsEntrance) * 34f * density
+                        rotationX = (1f - tabsEntrance) * -58f
+                        cameraDistance = 16f * density
+                    }
             ) {
                 val density = LocalDensity.current
                 val gapPx = with(density) { 18.dp.toPx() }
@@ -472,6 +529,12 @@ private fun ConversationsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .animateContentSize()
+                    .graphicsLayer {
+                        alpha = contentEntrance
+                        translationY = (1f - contentEntrance) * 42f * density
+                        rotationX = (1f - contentEntrance) * -48f
+                        cameraDistance = 16f * density
+                    }
             ) { page ->
                 ConversationListPage(
                     selectedPage = page,
@@ -493,7 +556,7 @@ private fun ConversationsScreen(
     selectedMenuItem?.let { item ->
         AlertDialog(
             onDismissRequest = { selectedMenuItem = null },
-            shape = RectangleShape,
+            shape = RoundedCornerShape(0.dp),
             containerColor = if (isSystemInDarkTheme()) Color(0xFF202020) else Color(0xFFE0E0E0),
             titleContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
             textContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
@@ -504,7 +567,7 @@ private fun ConversationsScreen(
             confirmButton = {
                 TextButton(
                     onClick = { selectedMenuItem = null },
-                    modifier = Modifier.border(1.dp, if (isSystemInDarkTheme()) Color.White else Color.Black, RectangleShape),
+                    modifier = Modifier.border(1.dp, if (isSystemInDarkTheme()) Color.White else Color.Black, RoundedCornerShape(0.dp)),
                     colors = ButtonDefaults.textButtonColors(contentColor = if (isSystemInDarkTheme()) Color.White else Color.Black)
                 ) {
                     Text("OK")
@@ -1802,7 +1865,7 @@ private fun ConversationDetailScreen(
             confirmButton = {
                 TextButton(
                     onClick = { diagnosticDialogText = null },
-                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RectangleShape),
+                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RoundedCornerShape(0.dp)),
                     colors = ButtonDefaults.textButtonColors(contentColor = if (darkMode) Color.White else Color.Black)
                 ) { Text("CLOSE") }
             },
@@ -1814,11 +1877,11 @@ private fun ConversationDetailScreen(
                         diagnosticDialogText = null
                         dialogMessage = "MMS diagnostic report copied to clipboard."
                     },
-                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RectangleShape),
+                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RoundedCornerShape(0.dp)),
                     colors = ButtonDefaults.textButtonColors(contentColor = if (darkMode) Color.White else Color.Black)
                 ) { Text("COPY REPORT") }
             },
-            shape = RectangleShape,
+            shape = RoundedCornerShape(0.dp),
             containerColor = if (darkMode) Color(0xFF202020) else Color(0xFFE0E0E0),
             textContentColor = if (darkMode) Color.White else Color.Black,
             titleContentColor = if (darkMode) Color.White else Color.Black
@@ -1830,12 +1893,12 @@ private fun ConversationDetailScreen(
             confirmButton = {
                 TextButton(
                     onClick = { dialogMessage = null },
-                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RectangleShape),
+                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RoundedCornerShape(0.dp)),
                     colors = ButtonDefaults.textButtonColors(contentColor = if (darkMode) Color.White else Color.Black)
                 ) { Text(text = "OK") }
             },
             text = { Text(text = dialogMessage ?: "") },
-            shape = RectangleShape,
+            shape = RoundedCornerShape(0.dp),
             containerColor = if (darkMode) Color(0xFF202020) else Color(0xFFE0E0E0),
             textContentColor = if (darkMode) Color.White else Color.Black,
             titleContentColor = if (darkMode) Color.White else Color.Black
@@ -2065,14 +2128,14 @@ private fun NewMessageScreen(
             confirmButton = {
                 TextButton(
                     onClick = { dialogMessage = null },
-                    modifier = Modifier.border(1.dp, if (isSystemInDarkTheme()) Color.White else Color.Black, RectangleShape),
+                    modifier = Modifier.border(1.dp, if (isSystemInDarkTheme()) Color.White else Color.Black, RoundedCornerShape(0.dp)),
                     colors = ButtonDefaults.textButtonColors(contentColor = if (isSystemInDarkTheme()) Color.White else Color.Black)
                 ) {
                     Text("OK")
                 }
             },
             text = { Text(dialogMessage.orEmpty()) },
-            shape = RectangleShape,
+            shape = RoundedCornerShape(0.dp),
             containerColor = if (isSystemInDarkTheme()) Color(0xFF202020) else Color(0xFFE0E0E0),
             textContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
             titleContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black
