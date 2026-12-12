@@ -533,20 +533,30 @@ private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
         }
+        val unreadInThread = "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0"
+        val args = arrayOf(threadId.toString())
         runCatching {
             context.contentResolver.update(
-                Uri.withAppendedPath(Telephony.Threads.CONTENT_URI, threadId.toString()),
+                Telephony.Sms.Inbox.CONTENT_URI,
                 values,
-                null,
-                null
+                unreadInThread,
+                args
             )
         }
         runCatching {
             context.contentResolver.update(
                 Telephony.Sms.CONTENT_URI,
                 values,
-                "${Telephony.Sms.THREAD_ID} = ?",
-                arrayOf(threadId.toString())
+                unreadInThread,
+                args
+            )
+        }
+        runCatching {
+            context.contentResolver.update(
+                Uri.withAppendedPath(Telephony.Threads.CONTENT_URI, threadId.toString()),
+                values,
+                "${Telephony.Threads.READ} = 0",
+                null
             )
         }
     }
@@ -560,10 +570,28 @@ private suspend fun markAllSmsAsRead(context: Context) {
             put(Telephony.Sms.SEEN, 1)
         }
         runCatching {
-            context.contentResolver.update(Telephony.Threads.CONTENT_URI, values, null, null)
+            context.contentResolver.update(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                values,
+                "${Telephony.Sms.READ} = 0",
+                null
+            )
         }
         runCatching {
-            context.contentResolver.update(Telephony.Sms.CONTENT_URI, values, null, null)
+            context.contentResolver.update(
+                Telephony.Sms.CONTENT_URI,
+                values,
+                "${Telephony.Sms.READ} = 0",
+                null
+            )
+        }
+        runCatching {
+            context.contentResolver.update(
+                Telephony.Threads.CONTENT_URI,
+                values,
+                "${Telephony.Threads.READ} = 0",
+                null
+            )
         }
     }
     context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
