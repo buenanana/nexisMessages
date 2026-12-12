@@ -908,6 +908,7 @@ private fun ConversationDetailScreen(
     val context = LocalContext.current
     var pendingMessage by remember { mutableStateOf<String?>(null) }
     var dialogMessage by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf("") }
     val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -943,7 +944,6 @@ private fun ConversationDetailScreen(
         messages.clear()
         messages.addAll(loadSmsMessages(context, conversation.threadId))
     }
-    var draft by remember { mutableStateOf("") }
     var overflowOpen by remember { mutableStateOf(false) }
     val barColor = Color(0xFF202020)
     val incomingColor = Color(0xFF292929)
