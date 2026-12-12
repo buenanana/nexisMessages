@@ -12,8 +12,8 @@ android {
         applicationId = "com.nexis.messages"
         minSdk = 29
         targetSdk = 35
-        versionCode = 59
-        versionName = "0.2.2"
+        versionCode = 60
+        versionName = "0.2.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
