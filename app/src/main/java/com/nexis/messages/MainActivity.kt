@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -1263,6 +1264,7 @@ private fun ConversationDetailScreen(
         imageOffsetY += panChange.y
     }
     var draft by remember { mutableStateOf("") }
+    var refreshToken by remember(conversation.threadId) { mutableIntStateOf(0) }
     val imagePickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { imageUri ->
@@ -1320,7 +1322,6 @@ private fun ConversationDetailScreen(
     val messagePositions = remember(conversation.threadId) { mutableMapOf<Long, Float>() }
     var hasLoadedMessages by remember(conversation.threadId) { mutableStateOf(false) }
     var newUnreadCount by remember(conversation.threadId) { mutableIntStateOf(0) }
-    var refreshToken by remember(conversation.threadId) { mutableIntStateOf(0) }
     DisposableEffect(context, conversation.threadId) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
