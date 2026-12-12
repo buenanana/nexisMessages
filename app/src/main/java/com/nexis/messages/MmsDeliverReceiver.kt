@@ -46,7 +46,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
 
             val callback = Intent(context, MmsDownloadStatusReceiver::class.java).apply {
                 action = ACTION_MMS_DOWNLOAD_RESULT
-                data = Uri.parse("nexis-mms://download/\${messageUri.lastPathSegment}")
+                data = Uri.parse("nexis-mms://download/" + messageUri.lastPathSegment)
                 putExtra("message_uri", messageUri.toString())
             }
             val pendingIntent = PendingIntent.getBroadcast(
