@@ -1,6 +1,13 @@
 package com.nexis.messages
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.provider.Telephony
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
@@ -159,11 +166,24 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MessagesApp() {
+    val context = LocalContext.current
+    var hasSmsPermission by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+    }
+    var smsConversations by remember { mutableStateOf<List<ConversationPreview>>(emptyList()) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasSmsPermission = granted
+        if (granted) smsConversations = loadSmsConversations(context)
+    }
+    LaunchedEffect(hasSmsPermission) {
+        if (hasSmsPermission) smsConversations = loadSmsConversations(context)
+    }
     var showCompose by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedConversation by remember { mutableStateOf<ConversationPreview?>(null) }
 
     when {
+        !hasSmsPermission -> SmsPermissionScreen(onRequestPermission = { permissionLauncher.launch(Manifest.permission.READ_SMS) })
         selectedConversation != null -> ConversationDetailScreen(
             conversation = selectedConversation!!,
             onBack = { selectedConversation = null }
@@ -171,6 +191,7 @@ private fun MessagesApp() {
         showCompose -> NewMessageScreen(onBack = { showCompose = false })
         else -> ConversationsScreen(
             selectedTab = selectedTab,
+            conversationsFromSms = smsConversations,
             onTabSelected = { selectedTab = it },
             onNewMessage = { showCompose = true },
             onOpenConversation = { selectedConversation = it }
@@ -181,13 +202,18 @@ private fun MessagesApp() {
 @Composable
 private fun ConversationsScreen(
     selectedTab: Int,
+    conversationsFromSms: List<ConversationPreview>,
     onTabSelected: (Int) -> Unit,
     onNewMessage: () -> Unit,
     onOpenConversation: (ConversationPreview) -> Unit
 ) {
     val tabs = listOf("threads", "spam")
     val tabWidths = remember { mutableStateListOf(0, 0) }
-    val conversations = remember { mutableStateListOf(*previewConversations.toTypedArray()) }
+    val conversations = remember { mutableStateListOf<ConversationPreview>() }
+    LaunchedEffect(conversationsFromSms) {
+        conversations.clear()
+        conversations.addAll(conversationsFromSms)
+    }
     val selectedConversations = remember { mutableStateListOf<String>() }
     var selectionMode by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(
@@ -419,16 +445,66 @@ private data class ConversationPreview(
     val message: String,
     val time: String,
     val unreadCount: Int = 0,
-    val spam: Boolean = false
+    val spam: Boolean = false,
+    val threadId: Long = -1L,
+    val address: String = ""
 )
 
-private val previewConversations = listOf(
-    ConversationPreview("Alex Morgan", "That sounds good, see you then.", "10:42 AM", 2),
-    ConversationPreview("Jordan Lee", "You: I'll send it over later", "Yesterday"),
-    ConversationPreview("Sam Taylor", "Are we still meeting tomorrow?", "Yesterday", 1),
-    ConversationPreview("Unknown number", "Your delivery is on its way.", "Monday", spam = true),
-    ConversationPreview("Casey", "Thanks! That helped a lot.", "Sunday")
-)
+private val previewConversations = emptyList<ConversationPreview>()
+
+
+@Composable
+private fun SmsPermissionScreen(onRequestPermission: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.Start
+    ) {
+        Text("MESSAGES", fontSize = 11.sp, letterSpacing = 2.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f))
+        Spacer(Modifier.height(18.dp))
+        Text("your messages", fontSize = 42.sp, lineHeight = 48.sp,
+            fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground)
+        Spacer(Modifier.height(14.dp))
+        Text("Allow nexis Messages to read your SMS inbox so your conversations can appear here.",
+            fontSize = 15.sp, lineHeight = 22.sp,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onRequestPermission) { Text("ALLOW SMS ACCESS") }
+    }
+}
+
+private fun loadSmsConversations(context: android.content.Context): List<ConversationPreview> {
+    val grouped = linkedMapOf<Long, ConversationPreview>()
+    val projection = arrayOf(Telephony.Sms.THREAD_ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.READ)
+    context.contentResolver.query(Telephony.Sms.CONTENT_URI, projection, null, null, "${Telephony.Sms.DATE} DESC")?.use { cursor ->
+        val threadCol = cursor.getColumnIndexOrThrow(Telephony.Sms.THREAD_ID)
+        val addressCol = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
+        val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
+        val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
+        val readCol = cursor.getColumnIndexOrThrow(Telephony.Sms.READ)
+        while (cursor.moveToNext()) {
+            val threadId = cursor.getLong(threadCol)
+            val address = cursor.getString(addressCol).orEmpty()
+            val existing = grouped[threadId]
+            if (existing == null) {
+                val date = cursor.getLong(dateCol)
+                val time = android.text.format.DateUtils.getRelativeTimeSpanString(date, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+                grouped[threadId] = ConversationPreview(
+                    name = address.ifBlank { "Unknown number" },
+                    message = cursor.getString(bodyCol).orEmpty(),
+                    time = time,
+                    unreadCount = if (cursor.getInt(readCol) == 0) 1 else 0,
+                    threadId = threadId,
+                    address = address
+                )
+            } else if (cursor.getInt(readCol) == 0) {
+                grouped[threadId] = existing.copy(unreadCount = existing.unreadCount + 1)
+            }
+        }
+    }
+    return grouped.values.toList()
+}
 
 @Composable
 private fun ConversationListPage(
