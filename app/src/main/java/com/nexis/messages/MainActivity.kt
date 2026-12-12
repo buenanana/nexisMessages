@@ -811,15 +811,20 @@ private fun ConversationDetailScreen(
         }
     }
 
-    dialogMessage?.let { message ->
+    if (dialogMessage != null) {
         AlertDialog(
             onDismissRequest = { dialogMessage = null },
-            text = { Text(message) },
             confirmButton = {
-                TextButton(onClick = { dialogMessage = null }) { Text("OK") }
+                TextButton(onClick = { dialogMessage = null }) {
+                    Text(text = "OK")
+                }
+            },
+            text = {
+                Text(text = dialogMessage ?: "")
             },
             containerColor = Color(0xFF303030),
-            contentColor = Color.White
+            textContentColor = Color.White,
+            titleContentColor = Color.White
         )
     }
 }
