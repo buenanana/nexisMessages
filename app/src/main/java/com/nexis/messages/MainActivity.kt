@@ -189,12 +189,17 @@ class MainActivity : ComponentActivity() {
 private fun MessagesApp() {
     val context = LocalContext.current
     var hasSmsPermission by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED)
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SMS) == PackageManager.PERMISSION_GRANTED
+        )
     }
     var smsConversations by remember { mutableStateOf<List<ConversationPreview>>(emptyList()) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        hasSmsPermission = granted
-        if (granted) smsConversations = loadSmsConversations(context)
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        hasSmsPermission =
+            results[Manifest.permission.READ_SMS] == true &&
+                results[Manifest.permission.WRITE_SMS] == true
+        if (hasSmsPermission) smsConversations = loadSmsConversations(context)
     }
     LaunchedEffect(hasSmsPermission) {
         if (hasSmsPermission) smsConversations = loadSmsConversations(context)
@@ -228,7 +233,9 @@ private fun MessagesApp() {
     var selectedConversation by remember { mutableStateOf<ConversationPreview?>(null) }
 
     when {
-        !hasSmsPermission -> SmsPermissionScreen(onRequestPermission = { permissionLauncher.launch(Manifest.permission.READ_SMS) })
+        !hasSmsPermission -> SmsPermissionScreen(onRequestPermission = {
+            permissionLauncher.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.WRITE_SMS))
+        })
         selectedConversation != null -> ConversationDetailScreen(
             conversation = selectedConversation!!,
             onBack = { selectedConversation = null }
@@ -518,7 +525,7 @@ private fun SmsPermissionScreen(onRequestPermission: () -> Unit) {
         Text("your messages", fontSize = 42.sp, lineHeight = 48.sp,
             fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(14.dp))
-        Text("Allow nexis Messages to read your SMS inbox so your conversations can appear here.",
+        Text("Allow nexis Messages to read and update your SMS inbox so unread messages can be marked as read.",
             fontSize = 15.sp, lineHeight = 22.sp,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
         Spacer(Modifier.height(24.dp))
@@ -527,72 +534,43 @@ private fun SmsPermissionScreen(onRequestPermission: () -> Unit) {
 }
 
 private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
-    if (threadId < 0L) return
-    withContext(Dispatchers.IO) {
+    if (threadId < 0L ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SMS) != PackageManager.PERMISSION_GRANTED
+    ) return
+
+    val changed = withContext(Dispatchers.IO) {
         val values = ContentValues().apply {
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
         }
-        val unreadInThread = "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0"
-        val args = arrayOf(threadId.toString())
-        runCatching {
-            context.contentResolver.update(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                values,
-                unreadInThread,
-                args
-            )
-        }
-        runCatching {
-            context.contentResolver.update(
-                Telephony.Sms.CONTENT_URI,
-                values,
-                unreadInThread,
-                args
-            )
-        }
-        runCatching {
-            context.contentResolver.update(
-                Uri.withAppendedPath(Telephony.Threads.CONTENT_URI, threadId.toString()),
-                values,
-                "${Telephony.Threads.READ} = 0",
-                null
-            )
-        }
+        context.contentResolver.update(
+            Telephony.Sms.CONTENT_URI,
+            values,
+            "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.TYPE} = ? AND ${Telephony.Sms.READ} = 0",
+            arrayOf(threadId.toString(), Telephony.Sms.MESSAGE_TYPE_INBOX.toString())
+        )
     }
-    context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
+    if (changed > 0) {
+        context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
+    }
 }
 
 private suspend fun markAllSmsAsRead(context: Context) {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_SMS) != PackageManager.PERMISSION_GRANTED) {
+        return
+    }
+
     withContext(Dispatchers.IO) {
         val values = ContentValues().apply {
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.SEEN, 1)
         }
-        runCatching {
-            context.contentResolver.update(
-                Telephony.Sms.Inbox.CONTENT_URI,
-                values,
-                "${Telephony.Sms.READ} = 0",
-                null
-            )
-        }
-        runCatching {
-            context.contentResolver.update(
-                Telephony.Sms.CONTENT_URI,
-                values,
-                "${Telephony.Sms.READ} = 0",
-                null
-            )
-        }
-        runCatching {
-            context.contentResolver.update(
-                Telephony.Threads.CONTENT_URI,
-                values,
-                "${Telephony.Threads.READ} = 0",
-                null
-            )
-        }
+        context.contentResolver.update(
+            Telephony.Sms.CONTENT_URI,
+            values,
+            "${Telephony.Sms.TYPE} = ? AND ${Telephony.Sms.READ} = 0",
+            arrayOf(Telephony.Sms.MESSAGE_TYPE_INBOX.toString())
+        )
     }
     context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
 }
