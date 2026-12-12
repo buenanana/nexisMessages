@@ -245,7 +245,7 @@ private fun ConversationsScreen(
                 Row(
                     modifier = Modifier
                         .padding(start = 24.dp)
-                        .wrapContentWidth(unbounded = true)
+                        .wrapContentWidth(align = Alignment.Start, unbounded = true)
                         .graphicsLayer {
                             // Align the active label with its page using measured label widths.
                             translationX = -targetOffset
