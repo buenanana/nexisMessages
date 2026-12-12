@@ -10,6 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
@@ -204,7 +207,16 @@ private fun MessagesApp() {
             IntentFilter(ACTION_SMS_DATABASE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        onDispose { context.unregisterReceiver(receiver) }
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                smsConversations = loadSmsConversations(context)
+            }
+        }
+        context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+        onDispose {
+            context.unregisterReceiver(receiver)
+            context.contentResolver.unregisterContentObserver(observer)
+        }
     }
     var showCompose by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -938,7 +950,16 @@ private fun ConversationDetailScreen(
             IntentFilter(ACTION_SMS_DATABASE_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
-        onDispose { context.unregisterReceiver(receiver) }
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                refreshToken++
+            }
+        }
+        context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+        onDispose {
+            context.unregisterReceiver(receiver)
+            context.contentResolver.unregisterContentObserver(observer)
+        }
     }
     LaunchedEffect(conversation.threadId, refreshToken) {
         messages.clear()
