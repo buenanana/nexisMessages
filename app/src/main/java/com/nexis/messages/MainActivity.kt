@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -24,11 +25,16 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
@@ -66,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import com.nexis.messages.ui.theme.NexisMessagesTheme
 import kotlinx.coroutines.launch
@@ -581,8 +588,8 @@ private fun ConversationDetailScreen(
 ) {
     val messages = remember(conversation.name) {
         mutableStateListOf(
-            ConversationMessage("Hey! How's it going?", false, "10:35 AM"),
-            ConversationMessage("Pretty good! Just finished up.", true, "10:38 AM"),
+            ConversationMessage("Hey! How's it going?", false, "10:35a"),
+            ConversationMessage("Pretty good! Just finished up.", true, "10:38a"),
             ConversationMessage(
                 conversation.message.removePrefix("You: "),
                 false,
@@ -591,43 +598,103 @@ private fun ConversationDetailScreen(
         )
     }
     var draft by remember { mutableStateOf("") }
-    val appBarColor = if (isSystemInDarkTheme()) Color(0xFF303030) else Color(0xFFE3E3E3)
-    val appBarContent = if (isSystemInDarkTheme()) Color.White else Color(0xFF202020)
+    var overflowOpen by remember { mutableStateOf(false) }
+    var dialogMessage by remember { mutableStateOf<String?>(null) }
+    val barColor = Color(0xFF202020)
+    val incomingColor = Color(0xFF292929)
+    val outgoingColor = Color(0xFF159ED5)
+    val incomingShape = remember {
+        GenericShape { size, _ ->
+            moveTo(14f, 12f)
+            lineTo(0f, 0f)
+            lineTo(14f, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height)
+            lineTo(14f, size.height)
+            close()
+        }
+    }
+    val outgoingShape = remember {
+        GenericShape { size, _ ->
+            moveTo(0f, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height)
+            lineTo(size.width - 14f, size.height - 12f)
+            lineTo(0f, size.height - 12f)
+            close()
+        }
+    }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Black,
         bottomBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(appBarColor)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("text message") },
-                    singleLine = false,
-                    maxLines = 4
-                )
-                IconButton(
-                    onClick = {
-                        val message = draft.trim()
-                        if (message.isNotEmpty()) {
-                            messages.add(ConversationMessage(message, true, "Now"))
-                            draft = ""
+            Column(modifier = Modifier.fillMaxWidth().background(barColor)) {
+                if (overflowOpen) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF303030))
+                            .padding(horizontal = 22.dp, vertical = 8.dp)
+                    ) {
+                        listOf("conversation details", "search", "settings").forEach { item ->
+                            Text(
+                                text = item,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        overflowOpen = false
+                                        dialogMessage = when (item) {
+                                            "conversation details" -> "Contact and conversation details will appear here."
+                                            "search" -> "Search within this conversation will be added later."
+                                            else -> "Conversation settings will be added later."
+                                        }
+                                    }
+                                    .padding(vertical = 12.dp)
+                            )
                         }
-                    },
-                    enabled = draft.isNotBlank(),
-                    modifier = Modifier.size(48.dp)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(68.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    Icon(
-                        Icons.Default.Send,
-                        contentDescription = "Send message",
-                        tint = if (draft.isNotBlank()) appBarContent else appBarContent.copy(alpha = 0.35f)
+                    ConversationActionIcon(
+                        icon = Icons.Default.Send,
+                        description = "Send message",
+                        enabled = draft.isNotBlank(),
+                        onClick = {
+                            val message = draft.trim()
+                            if (message.isNotEmpty()) {
+                                messages.add(ConversationMessage(message, true, "Now"))
+                                draft = ""
+                            }
+                        }
                     )
+                    ConversationActionIcon(
+                        icon = Icons.Default.AttachFile,
+                        description = "Attach file",
+                        onClick = { dialogMessage = "File attachments aren't available yet." }
+                    )
+                    ConversationActionIcon(
+                        icon = Icons.Default.Mic,
+                        description = "Voice message",
+                        onClick = { dialogMessage = "Voice recording isn't available yet." }
+                    )
+                    ConversationActionIcon(
+                        icon = Icons.Default.Image,
+                        description = "Add image",
+                        onClick = { dialogMessage = "Image sharing isn't available yet." }
+                    )
+                    IconButton(onClick = { overflowOpen = !overflowOpen }) {
+                        Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = Color.White)
+                    }
                 }
             }
         }
@@ -637,58 +704,42 @@ private fun ConversationDetailScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 18.dp)
+                    .padding(start = 8.dp, top = 10.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                    }
-                    Text(
-                        text = "MESSAGES",
-                        fontSize = 11.sp,
-                        letterSpacing = 2.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f)
-                    )
+                IconButton(onClick = onBack) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Text(
-                    text = conversation.name,
-                    fontSize = 34.sp,
-                    lineHeight = 40.sp,
-                    letterSpacing = (-1).sp,
-                    fontWeight = FontWeight.Light,
-                    color = MaterialTheme.colorScheme.onBackground,
+                    text = conversation.name.uppercase(),
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.2.sp,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp, top = 2.dp)
-                )
-                Text(
-                    text = "text message",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
-                    modifier = Modifier.padding(start = 10.dp, top = 2.dp)
+                    modifier = Modifier.padding(start = 8.dp, end = 20.dp)
                 )
             }
 
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Text(
                     text = "TODAY",
-                    fontSize = 10.sp,
-                    letterSpacing = 1.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f),
-                    modifier = Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .padding(bottom = 8.dp)
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.White.copy(alpha = 0.52f),
+                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
                 )
                 messages.forEach { message ->
                     Column(
@@ -699,28 +750,104 @@ private fun ConversationDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth(0.84f)
                                 .background(
-                                    if (message.sentByMe) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
+                                    color = if (message.sentByMe) outgoingColor else incomingColor,
+                                    shape = if (message.sentByMe) outgoingShape else incomingShape
                                 )
-                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .padding(
+                                    start = 14.dp,
+                                    end = 14.dp,
+                                    top = if (message.sentByMe) 12.dp else 14.dp,
+                                    bottom = 12.dp
+                                )
                         ) {
-                            Text(
-                                text = message.text,
-                                fontSize = 16.sp,
-                                lineHeight = 22.sp,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.End
+                            ) {
+                                Text(
+                                    text = message.text,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    fontSize = 16.sp,
+                                    lineHeight = 23.sp,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = if (message.sentByMe) "${message.time}  ✓✓" else message.time,
+                                    fontSize = 11.sp,
+                                    color = Color.White.copy(alpha = 0.66f),
+                                    modifier = Modifier.padding(top = 5.dp)
+                                )
+                            }
                         }
-                        Text(
-                            text = message.time,
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f),
-                            modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp)
-                        )
                     }
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.78f)
+                        .background(Color(0xFFBDBDBD), outgoingShape)
+                        .padding(start = 14.dp, end = 18.dp, top = 10.dp, bottom = 14.dp)
+                ) {
+                    if (draft.isEmpty()) {
+                        Text(text = "write a message", color = Color(0xFF777777), fontSize = 16.sp)
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = TextStyle(color = Color(0xFF202020), fontSize = 16.sp, lineHeight = 22.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF202020)),
+                        maxLines = 4
+                    )
+                }
+            }
         }
+    }
+
+    dialogMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { dialogMessage = null },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { dialogMessage = null }) { Text("OK") }
+            },
+            containerColor = Color(0xFF303030),
+            contentColor = Color.White
+        )
+    }
+}
+
+@Composable
+private fun ConversationActionIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(54.dp)
+            .border(
+                width = 1.5.dp,
+                color = Color.White.copy(alpha = if (enabled) 0.95f else 0.35f),
+                shape = CircleShape
+            )
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
+            modifier = Modifier.size(25.dp)
+        )
     }
 }
 
