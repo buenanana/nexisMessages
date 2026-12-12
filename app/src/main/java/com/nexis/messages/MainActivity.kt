@@ -231,13 +231,16 @@ private fun ConversationsScreen(
                     .height(88.dp)
                     .clipToBounds()
             ) {
-                val page = pagerState.currentPage
                 val density = LocalDensity.current
                 val gapPx = with(density) { 18.dp.toPx() }
+                // Use one continuous page position: currentPage can change halfway through a swipe.
+                val pagePosition = (pagerState.currentPage +
+                    pagerState.currentPageOffsetFraction).coerceIn(0f, tabs.lastIndex.toFloat())
+                val page = pagePosition.toInt().coerceAtMost(tabs.lastIndex)
+                val pageFraction = if (page == tabs.lastIndex) 0f else pagePosition - page
                 val precedingWidth = (0 until page).sumOf { tabWidths[it] }
-                val currentWidth = tabWidths[page.coerceIn(tabWidths.indices)]
                 val targetOffset = precedingWidth + page * gapPx +
-                    pagerState.currentPageOffsetFraction * (currentWidth + gapPx)
+                    pageFraction * (tabWidths[page] + gapPx)
                 Row(
                     modifier = Modifier
                         .padding(start = 24.dp)
@@ -252,8 +255,8 @@ private fun ConversationsScreen(
                     tabs.forEachIndexed { index, label ->
                         Text(
                             text = label,
-                            fontSize = 66.sp,
-                            lineHeight = 72.sp,
+                            fontSize = 72.sp,
+                            lineHeight = 78.sp,
                             letterSpacing = (-2).sp,
                             fontWeight = FontWeight.Light,
                             color = MaterialTheme.colorScheme.onBackground.copy(
