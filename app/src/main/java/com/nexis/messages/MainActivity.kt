@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -291,8 +294,9 @@ private fun ConversationsScreen(
                     .fillMaxSize()
                     .animateContentSize()
             ) { page ->
-                EmptyConversationsPage(
+                ConversationListPage(
                     selectedPage = page,
+                    searchQuery = searchQuery,
                     onNewMessage = onNewMessage
                 )
             }
@@ -315,9 +319,134 @@ private fun ConversationsScreen(
     }
 }
 
+private data class ConversationPreview(
+    val name: String,
+    val message: String,
+    val time: String,
+    val unreadCount: Int = 0,
+    val unknownSender: Boolean = false
+)
+
+private val previewConversations = listOf(
+    ConversationPreview("Alex Morgan", "That sounds good, see you then.", "10:42 AM", 2),
+    ConversationPreview("Jordan Lee", "You: I'll send it over later", "Yesterday"),
+    ConversationPreview("Sam Taylor", "Are we still meeting tomorrow?", "Yesterday", 1),
+    ConversationPreview("Unknown number", "Your delivery is on its way.", "Monday", unknownSender = true),
+    ConversationPreview("Casey", "Thanks! That helped a lot.", "Sunday")
+)
+
+@Composable
+private fun ConversationListPage(
+    selectedPage: Int,
+    searchQuery: String,
+    onNewMessage: () -> Unit
+) {
+    val conversations = previewConversations.filter { conversation ->
+        val matchesTab = when (selectedPage) {
+            1 -> conversation.unreadCount > 0
+            2 -> conversation.unknownSender
+            else -> true
+        }
+        val matchesSearch = searchQuery.isBlank() ||
+            conversation.name.contains(searchQuery, ignoreCase = true) ||
+            conversation.message.contains(searchQuery, ignoreCase = true)
+        matchesTab && matchesSearch
+    }
+
+    if (conversations.isEmpty()) {
+        EmptyConversationsPage(
+            selectedPage = selectedPage,
+            searchQuery = searchQuery,
+            onNewMessage = onNewMessage
+        )
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 16.dp)
+        ) {
+            conversations.forEachIndexed { index, conversation ->
+                ConversationRow(conversation)
+                if (index != conversations.lastIndex) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp)
+                            .height(1.dp)
+                            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f))
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationRow(conversation: ConversationPreview) {
+    val textColor = MaterialTheme.colorScheme.onBackground
+    val secondaryColor = textColor.copy(alpha = 0.58f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 17.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = conversation.name,
+                    fontSize = 20.sp,
+                    lineHeight = 25.sp,
+                    fontWeight = if (conversation.unreadCount > 0) FontWeight.Medium else FontWeight.Light,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (conversation.unreadCount > 0) {
+                    Spacer(Modifier.width(9.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(MaterialTheme.colorScheme.primary, CircleShape)
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = conversation.message,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                color = if (conversation.unreadCount > 0) textColor.copy(alpha = 0.82f) else secondaryColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = conversation.time,
+                fontSize = 11.sp,
+                color = secondaryColor
+            )
+            if (conversation.unreadCount > 0) {
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    text = conversation.unreadCount.toString(),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun EmptyConversationsPage(
     selectedPage: Int,
+    searchQuery: String,
     onNewMessage: () -> Unit
 ) {
     Box(
@@ -348,9 +477,10 @@ private fun EmptyConversationsPage(
             }
             Spacer(modifier = Modifier.height(22.dp))
             Text(
-                text = when (selectedPage) {
-                    1 -> "All caught up"
-                    2 -> "No unknown senders"
+                text = when {
+                    searchQuery.isNotBlank() -> "No results"
+                    selectedPage == 1 -> "All caught up"
+                    selectedPage == 2 -> "No unknown senders"
                     else -> "No conversations yet"
                 },
                 fontSize = 23.sp,
@@ -359,27 +489,30 @@ private fun EmptyConversationsPage(
             )
             Spacer(modifier = Modifier.height(9.dp))
             Text(
-                text = when (selectedPage) {
-                    1 -> "Unread messages will appear here."
-                    2 -> "Messages from unfamiliar numbers will appear here."
+                text = when {
+                    searchQuery.isNotBlank() -> "Try searching for a different name or message."
+                    selectedPage == 1 -> "Unread messages will appear here."
+                    selectedPage == 2 -> "Messages from unfamiliar numbers will appear here."
                     else -> "Your messages will appear here once they're available."
                 },
                 fontSize = 14.sp,
                 lineHeight = 21.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.60f)
             )
-            Spacer(modifier = Modifier.height(22.dp))
-            Button(
-                onClick = onNewMessage,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Text(
-                    text = "START A CONVERSATION",
-                    fontSize = 12.sp,
-                    letterSpacing = 0.7.sp
-                )
+            if (selectedPage == 0 && searchQuery.isBlank()) {
+                Spacer(modifier = Modifier.height(22.dp))
+                Button(
+                    onClick = onNewMessage,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Text(
+                        text = "START A CONVERSATION",
+                        fontSize = 12.sp,
+                        letterSpacing = 0.7.sp
+                    )
+                }
             }
         }
     }
