@@ -234,7 +234,7 @@ private fun ConversationsScreen(
                 val density = LocalDensity.current
                 val gapPx = with(density) { 18.dp.toPx() }
                 // Use one continuous page position: currentPage can change halfway through a swipe.
-                val pagePosition = (pagerState.currentPage +
+                val pagePosition = (pagerState.currentPage -
                     pagerState.currentPageOffsetFraction).coerceIn(0f, tabs.lastIndex.toFloat())
                 val page = pagePosition.toInt().coerceAtMost(tabs.lastIndex)
                 val pageFraction = if (page == tabs.lastIndex) 0f else pagePosition - page
