@@ -913,14 +913,18 @@ private fun sendMmsImageMessage(
     threadId: Long,
     imageUri: Uri,
     caption: String
-): Boolean {
-    if (address.isBlank()) return false
+): String? {
+    if (address.isBlank()) return "No recipient phone number was provided."
 
+    var bitmap: android.graphics.Bitmap? = null
     return try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(imageUri)?.use {
+        val boundsLoaded = context.contentResolver.openInputStream(imageUri)?.use {
             BitmapFactory.decodeStream(it, null, bounds)
-        } ?: return false
+        }
+        if (boundsLoaded == null && (bounds.outWidth <= 0 || bounds.outHeight <= 0)) {
+            return "Android couldn't read the selected image."
+        }
 
         var sampleSize = 1
         val largestDimension = maxOf(bounds.outWidth, bounds.outHeight)
@@ -928,7 +932,7 @@ private fun sendMmsImageMessage(
             sampleSize *= 2
         }
 
-        val bitmap = context.contentResolver.openInputStream(imageUri)?.use { stream ->
+        bitmap = context.contentResolver.openInputStream(imageUri)?.use { stream ->
             BitmapFactory.decodeStream(
                 stream,
                 null,
@@ -937,7 +941,7 @@ private fun sendMmsImageMessage(
                     inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                 }
             )
-        } ?: return false
+        } ?: return "Android opened the image picker result, but couldn't decode the image."
 
         val settings = MmsSettings().apply {
             setUseSystemSending(true)
@@ -949,13 +953,15 @@ private fun sendMmsImageMessage(
             setExplicitBroadcastForSentMms(Intent(context, NexisMmsSentReceiver::class.java))
         }
         transaction.sendNewMessage(message, threadId)
-        bitmap.recycle()
         context.sendBroadcast(
             Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName)
         )
-        true
-    } catch (_: Exception) {
-        false
+        null
+    } catch (exception: Exception) {
+        val detail = exception.message?.takeIf { it.isNotBlank() }
+        "Error: ${exception.javaClass.simpleName}" + (detail?.let { " — $it" } ?: ".")
+    } finally {
+        bitmap?.recycle()
     }
 }
 
@@ -1199,21 +1205,21 @@ private fun ConversationDetailScreen(
     ) { imageUri ->
         if (imageUri != null) {
             val caption = draft.trim()
-            val sent = sendMmsImageMessage(
+            val sendError = sendMmsImageMessage(
                 context = context,
                 address = conversation.address,
                 threadId = conversation.threadId,
                 imageUri = imageUri,
                 caption = caption
             )
-            if (sent) {
+            if (sendError == null) {
                 if (caption.isNotEmpty()) {
                     lastSentBody = caption
                     lastSentAt = System.currentTimeMillis()
                 }
                 draft = ""
             } else {
-                dialogMessage = "The image couldn't be sent. Check your mobile data, MMS settings, and try again."
+                dialogMessage = "The image couldn't be sent. $sendError"
             }
         }
     }
