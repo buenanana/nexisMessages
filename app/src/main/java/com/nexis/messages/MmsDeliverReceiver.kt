@@ -15,6 +15,11 @@ import com.google.android.mms.pdu_alt.PduParser
 private const val ACTION_MMS_DOWNLOAD_RESULT = "com.nexis.messages.MMS_DOWNLOAD_RESULT"
 private const val ACTION_SMS_DATABASE_CHANGED = "com.nexis.messages.SMS_DATABASE_CHANGED"
 
+// WAP MMS Retrieve-status values from the MMS encapsulation specification.
+private const val RETRIEVE_STATUS_RETRIEVED = 0x81
+private const val RETRIEVE_STATUS_DEFERRED = 0x83
+private const val RETRIEVE_STATUS_ERROR = 0xC0
+
 /**
  * Parses an incoming M-Notification.ind with the MMS library's PDU parser,
  * stores its metadata, and asks Android telephony to retrieve the full PDU.
@@ -52,8 +57,6 @@ class MmsDeliverReceiver : BroadcastReceiver() {
             .orEmpty()
         val nowSeconds = System.currentTimeMillis() / 1000L
         val rawExpiry = notification.expiry
-        // Notification-ind expiry is normally a relative delta; persist an
-        // absolute timestamp so messaging clients can display it correctly.
         val expiryTimestamp = when {
             rawExpiry <= 0L -> 0L
             rawExpiry <= 315_360_000L -> nowSeconds + rawExpiry
@@ -76,7 +79,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 notification.subject?.string?.takeIf { it.isNotBlank() }?.let {
                     put(Telephony.Mms.SUBJECT, it)
                 }
-                put(Telephony.Mms.RETRIEVE_STATUS, Telephony.Mms.RETRIEVE_STATUS_DEFERRED)
+                put(Telephony.Mms.RETRIEVE_STATUS, RETRIEVE_STATUS_DEFERRED)
             }
             val messageUri = context.contentResolver.insert(Telephony.Mms.CONTENT_URI, values)
                 ?: error("Unable to create the incoming MMS record")
@@ -114,9 +117,9 @@ class MmsDownloadStatusReceiver : BroadcastReceiver() {
         val messageUri = intent.getStringExtra("message_uri")?.let(Uri::parse)
         if (messageUri != null) {
             val retrieveStatus = if (resultCode == Activity.RESULT_OK) {
-                Telephony.Mms.RETRIEVE_STATUS_RETRIEVED
+                RETRIEVE_STATUS_RETRIEVED
             } else {
-                Telephony.Mms.RETRIEVE_STATUS_ERROR
+                RETRIEVE_STATUS_ERROR
             }
             runCatching {
                 context.contentResolver.update(
