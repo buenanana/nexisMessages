@@ -860,7 +860,19 @@ private fun ConversationDetailScreen(
                         onClick = {
                             val message = draft.trim()
                             if (message.isNotEmpty()) {
-                                messages.add(ConversationMessage(message, true, "Now"))
+                                messages.add(
+                                    ConversationMessage(
+                                        text = message,
+                                        sentByMe = true,
+                                        time = "Now",
+                                        dateLabel = android.text.format.DateUtils.formatDateTime(
+                                            context,
+                                            System.currentTimeMillis(),
+                                            android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                                                android.text.format.DateUtils.FORMAT_SHOW_YEAR
+                                        )
+                                    )
+                                )
                                 draft = ""
                             }
                         }
