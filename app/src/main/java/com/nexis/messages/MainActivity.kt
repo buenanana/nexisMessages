@@ -925,6 +925,8 @@ private fun ConversationDetailScreen(
 ) {
     val context = LocalContext.current
     var pendingMessage by remember { mutableStateOf<String?>(null) }
+    var lastSentBody by remember { mutableStateOf<String?>(null) }
+    var lastSentAt by remember { mutableStateOf(0L) }
     var dialogMessage by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf("") }
     val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
@@ -934,6 +936,8 @@ private fun ConversationDetailScreen(
         pendingMessage = null
         if (granted && !pending.isNullOrBlank()) {
             if (sendSmsMessage(context, conversation.address, pending)) {
+                lastSentBody = pending
+                lastSentAt = System.currentTimeMillis()
                 draft = ""
             } else {
                 dialogMessage = "The message couldn't be sent. Check the phone number and mobile service, then try again."
@@ -993,7 +997,17 @@ private fun ConversationDetailScreen(
             scrollState.scrollTo(scrollState.maxValue)
         } else if (newMessages.isNotEmpty()) {
             val hasOutgoingMessage = newMessages.any { it.sentByMe }
-            if (wasAtBottom || hasOutgoingMessage) {
+            val isRecentSelfEcho = newMessages.any { message ->
+                !message.sentByMe &&
+                    message.text == lastSentBody &&
+                    lastSentAt > 0L &&
+                    System.currentTimeMillis() - lastSentAt < 120_000L
+            }
+            if (wasAtBottom || hasOutgoingMessage || isRecentSelfEcho) {
+                if (isRecentSelfEcho) {
+                    lastSentBody = null
+                    lastSentAt = 0L
+                }
                 newUnreadCount = 0
                 withFrameNanos { }
                 scrollState.animateScrollTo(scrollState.maxValue)
@@ -1087,6 +1101,8 @@ private fun ConversationDetailScreen(
                                 ) == PackageManager.PERMISSION_GRANTED
                                 if (permissionGranted) {
                                     if (sendSmsMessage(context, conversation.address, message)) {
+                                        lastSentBody = message
+                                        lastSentAt = System.currentTimeMillis()
                                         draft = ""
                                     } else {
                                         dialogMessage = "The message couldn't be sent. Check the phone number and mobile service, then try again."
