@@ -60,6 +60,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -492,6 +493,10 @@ private fun ConversationsScreen(
     selectedMenuItem?.let { item ->
         AlertDialog(
             onDismissRequest = { selectedMenuItem = null },
+            shape = RectangleShape,
+            containerColor = if (isSystemInDarkTheme()) Color.Black else Color.White,
+            titleContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
+            textContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
             title = { Text(text = item, fontWeight = FontWeight.Light) },
             text = {
                 Text("This section will be implemented as nexis Messages gains its messaging features.")
@@ -1413,8 +1418,10 @@ private fun ConversationDetailScreen(
         }
     }
     var overflowOpen by remember { mutableStateOf(false) }
+    val darkMode = isSystemInDarkTheme()
+    val screenTextColor = MaterialTheme.colorScheme.onBackground
     val barColor = Color(0xFF202020)
-    val incomingColor = Color(0xFF292929)
+    val incomingColor = if (darkMode) Color(0xFF292929) else Color(0xFFEAEAEA)
     val outgoingColor = Color(0xFF159ED5)
     val incomingShape = remember {
         GenericShape { size, _ ->
@@ -1439,7 +1446,7 @@ private fun ConversationDetailScreen(
     }
 
     Scaffold(
-        containerColor = Color.Black,
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth().background(barColor)) {
                 if (overflowOpen) {
@@ -1533,7 +1540,7 @@ private fun ConversationDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color.White)
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = screenTextColor)
                 }
                 Text(
                     text = conversation.name.uppercase(),
@@ -1541,7 +1548,7 @@ private fun ConversationDetailScreen(
                     lineHeight = 28.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.2.sp,
-                    color = Color.White,
+                    color = screenTextColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 8.dp, end = 20.dp)
@@ -1569,7 +1576,7 @@ private fun ConversationDetailScreen(
                             text = message.dateLabel.uppercase(),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Normal,
-                            color = Color.White.copy(alpha = 0.52f),
+                            color = screenTextColor.copy(alpha = 0.52f),
                             modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
                         )
                         previousDateLabel = message.dateLabel
@@ -1587,7 +1594,7 @@ private fun ConversationDetailScreen(
                                 text = message.senderLabel,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.72f),
+                                color = screenTextColor.copy(alpha = 0.72f),
                                 modifier = Modifier
                                     .fillMaxWidth(0.84f)
                                     .padding(start = 14.dp, bottom = 5.dp)
@@ -1799,9 +1806,10 @@ private fun ConversationDetailScreen(
                     dialogMessage = "MMS diagnostic report copied to clipboard."
                 }) { Text("COPY REPORT") }
             },
-            containerColor = Color(0xFF303030),
-            textContentColor = Color.White,
-            titleContentColor = Color.White
+            shape = RectangleShape,
+            containerColor = if (darkMode) Color.Black else Color.White,
+            textContentColor = if (darkMode) Color.White else Color.Black,
+            titleContentColor = if (darkMode) Color.White else Color.Black
         )
     }
     if (dialogMessage != null) {
@@ -2042,7 +2050,11 @@ private fun NewMessageScreen(
                     Text("OK")
                 }
             },
-            text = { Text(dialogMessage.orEmpty()) }
+            text = { Text(dialogMessage.orEmpty()) },
+            shape = RectangleShape,
+            containerColor = if (isSystemInDarkTheme()) Color.Black else Color.White,
+            textContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
+            titleContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black
         )
     }
 }
