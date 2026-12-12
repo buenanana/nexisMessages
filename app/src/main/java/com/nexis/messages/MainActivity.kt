@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,14 +90,19 @@ class MainActivity : ComponentActivity() {
 private fun MessagesApp() {
     var showCompose by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedConversation by remember { mutableStateOf<ConversationPreview?>(null) }
 
-    if (showCompose) {
-        NewMessageScreen(onBack = { showCompose = false })
-    } else {
-        ConversationsScreen(
+    when {
+        selectedConversation != null -> ConversationDetailScreen(
+            conversation = selectedConversation!!,
+            onBack = { selectedConversation = null }
+        )
+        showCompose -> NewMessageScreen(onBack = { showCompose = false })
+        else -> ConversationsScreen(
             selectedTab = selectedTab,
             onTabSelected = { selectedTab = it },
-            onNewMessage = { showCompose = true }
+            onNewMessage = { showCompose = true },
+            onOpenConversation = { selectedConversation = it }
         )
     }
 }
@@ -105,7 +111,8 @@ private fun MessagesApp() {
 private fun ConversationsScreen(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
-    onNewMessage: () -> Unit
+    onNewMessage: () -> Unit,
+    onOpenConversation: (ConversationPreview) -> Unit
 ) {
     val tabs = listOf("threads", "spam")
     val tabWidths = remember { mutableStateListOf(0, 0) }
@@ -313,6 +320,7 @@ private fun ConversationsScreen(
                         if (name in selectedConversations) selectedConversations.remove(name)
                         else selectedConversations.add(name)
                     },
+                    onOpenConversation = onOpenConversation,
                     onNewMessage = onNewMessage
                 )
             }
@@ -359,6 +367,7 @@ private fun ConversationListPage(
     selectionMode: Boolean,
     selectedConversations: List<String>,
     onConversationSelected: (String) -> Unit,
+    onOpenConversation: (ConversationPreview) -> Unit,
     onNewMessage: () -> Unit
 ) {
     val visibleConversations = conversations.filter { conversation ->
@@ -387,7 +396,10 @@ private fun ConversationListPage(
                     conversation = conversation,
                     selectionMode = selectionMode,
                     selected = conversation.name in selectedConversations,
-                    onClick = { onConversationSelected(conversation.name) }
+                    onClick = {
+                        if (selectionMode) onConversationSelected(conversation.name)
+                        else onOpenConversation(conversation)
+                    }
                 )
                 if (index != conversations.lastIndex) {
                     Box(
@@ -550,6 +562,162 @@ private fun EmptyConversationsPage(
                         fontSize = 12.sp,
                         letterSpacing = 0.7.sp
                     )
+                }
+            }
+        }
+    }
+}
+
+private data class ConversationMessage(
+    val text: String,
+    val sentByMe: Boolean,
+    val time: String
+)
+
+@Composable
+private fun ConversationDetailScreen(
+    conversation: ConversationPreview,
+    onBack: () -> Unit
+) {
+    val messages = remember(conversation.name) {
+        mutableStateListOf(
+            ConversationMessage("Hey! How's it going?", false, "10:35 AM"),
+            ConversationMessage("Pretty good! Just finished up.", true, "10:38 AM"),
+            ConversationMessage(
+                conversation.message.removePrefix("You: "),
+                false,
+                conversation.time
+            )
+        )
+    }
+    var draft by remember { mutableStateOf("") }
+    val appBarColor = if (isSystemInDarkTheme()) Color(0xFF303030) else Color(0xFFE3E3E3)
+    val appBarContent = if (isSystemInDarkTheme()) Color.White else Color(0xFF202020)
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(appBarColor)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("text message") },
+                    singleLine = false,
+                    maxLines = 4
+                )
+                IconButton(
+                    onClick = {
+                        val message = draft.trim()
+                        if (message.isNotEmpty()) {
+                            messages.add(ConversationMessage(message, true, "Now"))
+                            draft = ""
+                        }
+                    },
+                    enabled = draft.isNotBlank(),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Send,
+                        contentDescription = "Send message",
+                        tint = if (draft.isNotBlank()) appBarContent else appBarContent.copy(alpha = 0.35f)
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 24.dp, top = 12.dp, bottom = 18.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        text = "MESSAGES",
+                        fontSize = 11.sp,
+                        letterSpacing = 2.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f)
+                    )
+                }
+                Text(
+                    text = conversation.name,
+                    fontSize = 34.sp,
+                    lineHeight = 40.sp,
+                    letterSpacing = (-1).sp,
+                    fontWeight = FontWeight.Light,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 8.dp, top = 2.dp)
+                )
+                Text(
+                    text = "text message",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                    modifier = Modifier.padding(start = 10.dp, top = 2.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "TODAY",
+                    fontSize = 10.sp,
+                    letterSpacing = 1.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 8.dp)
+                )
+                messages.forEach { message ->
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = if (message.sentByMe) Alignment.End else Alignment.Start
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.84f)
+                                .background(
+                                    if (message.sentByMe) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                    else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
+                                )
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = message.text,
+                                fontSize = 16.sp,
+                                lineHeight = 22.sp,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        Text(
+                            text = message.time,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.48f),
+                            modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp)
+                        )
+                    }
                 }
             }
         }
