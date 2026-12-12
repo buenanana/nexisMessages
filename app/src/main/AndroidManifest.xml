@@ -39,7 +39,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Placeholder: MMS parsing and persistence will be implemented separately. -->
         <receiver
             android:name=".MmsDeliverReceiver"
             android:exported="true"
@@ -49,6 +48,10 @@
                 <data android:mimeType="application/vnd.wap.mms-message" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".MmsDownloadStatusReceiver"
+            android:exported="false" />
 
         <!-- Placeholder: system-requested replies will be implemented separately. -->
         <service
