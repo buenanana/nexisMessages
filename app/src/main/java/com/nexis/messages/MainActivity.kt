@@ -85,6 +85,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import com.nexis.messages.ui.theme.NexisMessagesTheme
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 
 @Composable
@@ -718,24 +720,70 @@ private fun EmptyConversationsPage(
 private data class ConversationMessage(
     val text: String,
     val sentByMe: Boolean,
-    val time: String
+    val time: String,
+    val dateLabel: String
 )
+
+private suspend fun loadSmsMessages(
+    context: android.content.Context,
+    threadId: Long
+): List<ConversationMessage> = withContext(Dispatchers.IO) {
+    if (threadId < 0L) return@withContext emptyList()
+
+    val messages = mutableListOf<ConversationMessage>()
+    val projection = arrayOf(
+        Telephony.Sms.BODY,
+        Telephony.Sms.DATE,
+        Telephony.Sms.TYPE
+    )
+    context.contentResolver.query(
+        Telephony.Sms.CONTENT_URI,
+        projection,
+        "${Telephony.Sms.THREAD_ID} = ?",
+        arrayOf(threadId.toString()),
+        "${Telephony.Sms.DATE} ASC"
+    )?.use { cursor ->
+        val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
+        val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
+        val typeCol = cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+        while (cursor.moveToNext()) {
+            val timestamp = cursor.getLong(dateCol)
+            val type = cursor.getInt(typeCol)
+            val sentByMe = type != Telephony.Sms.MESSAGE_TYPE_INBOX
+            val time = android.text.format.DateUtils.formatDateTime(
+                context,
+                timestamp,
+                android.text.format.DateUtils.FORMAT_SHOW_TIME
+            )
+            val dateLabel = android.text.format.DateUtils.formatDateTime(
+                context,
+                timestamp,
+                android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                    android.text.format.DateUtils.FORMAT_SHOW_YEAR
+            )
+            messages.add(
+                ConversationMessage(
+                    text = cursor.getString(bodyCol).orEmpty(),
+                    sentByMe = sentByMe,
+                    time = time,
+                    dateLabel = dateLabel
+                )
+            )
+        }
+    }
+    messages
+}
 
 @Composable
 private fun ConversationDetailScreen(
     conversation: ConversationPreview,
     onBack: () -> Unit
 ) {
-    val messages = remember(conversation.name) {
-        mutableStateListOf(
-            ConversationMessage("Hey! How's it going?", false, "10:35a"),
-            ConversationMessage("Pretty good! Just finished up.", true, "10:38a"),
-            ConversationMessage(
-                conversation.message.removePrefix("You: "),
-                false,
-                conversation.time
-            )
-        )
+    val context = LocalContext.current
+    val messages = remember(conversation.threadId) { mutableStateListOf<ConversationMessage>() }
+    LaunchedEffect(conversation.threadId) {
+        messages.clear()
+        messages.addAll(loadSmsMessages(context, conversation.threadId))
     }
     var draft by remember { mutableStateOf("") }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -874,14 +922,18 @@ private fun ConversationDetailScreen(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Text(
-                    text = "TODAY",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal,
-                    color = Color.White.copy(alpha = 0.52f),
-                    modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
-                )
+                var previousDateLabel: String? = null
                 messages.forEach { message ->
+                    if (message.dateLabel != previousDateLabel) {
+                        Text(
+                            text = message.dateLabel.uppercase(),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.White.copy(alpha = 0.52f),
+                            modifier = Modifier.padding(start = 16.dp, bottom = 8.dp)
+                        )
+                        previousDateLabel = message.dateLabel
+                    }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = if (message.sentByMe) Alignment.End else Alignment.Start
