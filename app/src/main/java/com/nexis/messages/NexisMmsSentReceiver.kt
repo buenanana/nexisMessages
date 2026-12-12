@@ -28,11 +28,13 @@ class NexisMmsSentReceiver : MmsSentReceiver() {
         intent.getStringExtra(EXTRA_FILE_PATH)?.let { path ->
             runCatching { File(path).delete() }
         }
-    }
-
-    override fun onMessageStatusUpdated(context: Context, intent: Intent, resultCode: Int) {
+        // Broadcast only after the provider reflects the final send result.
         context.sendBroadcast(
             Intent("com.nexis.messages.SMS_DATABASE_CHANGED").setPackage(context.packageName)
         )
+    }
+
+    override fun onMessageStatusUpdated(context: Context, intent: Intent, resultCode: Int) {
+        // The database update and refresh are handled together above.
     }
 }

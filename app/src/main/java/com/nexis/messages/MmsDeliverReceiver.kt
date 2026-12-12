@@ -7,14 +7,17 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.telephony.SmsManager
 import android.provider.Telephony
+import android.telephony.SmsManager
+import com.google.android.mms.pdu_alt.NotificationInd
+import com.google.android.mms.pdu_alt.PduParser
 
 private const val ACTION_MMS_DOWNLOAD_RESULT = "com.nexis.messages.MMS_DOWNLOAD_RESULT"
+private const val ACTION_SMS_DATABASE_CHANGED = "com.nexis.messages.SMS_DATABASE_CHANGED"
 
 /**
- * Handles an incoming MMS notification and asks Android's telephony service
- * to retrieve the actual multimedia message from the carrier.
+ * Parses an incoming M-Notification.ind with the MMS library's PDU parser,
+ * stores its metadata, and asks Android telephony to retrieve the full PDU.
  */
 class MmsDeliverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -24,22 +27,56 @@ class MmsDeliverReceiver : BroadcastReceiver() {
             resultCode = Activity.RESULT_CANCELED
             return
         }
-        val notification = MmsNotification.parse(pdu) ?: run {
+        val notification = runCatching {
+            PduParser(pdu).parse() as? NotificationInd
+        }.getOrNull() ?: run {
             resultCode = Activity.RESULT_CANCELED
             return
         }
 
+        val sender = notification.from?.string
+            ?.substringBefore("/TYPE=")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() } ?: run {
+                resultCode = Activity.RESULT_CANCELED
+                return
+            }
+        val contentLocation = notification.contentLocation
+            ?.toString(Charsets.ISO_8859_1)
+            ?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: run {
+                resultCode = Activity.RESULT_CANCELED
+                return
+            }
+        val transactionId = notification.transactionId
+            ?.toString(Charsets.ISO_8859_1)
+            .orEmpty()
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        val rawExpiry = notification.expiry
+        // Notification-ind expiry is normally a relative delta; persist an
+        // absolute timestamp so messaging clients can display it correctly.
+        val expiryTimestamp = when {
+            rawExpiry <= 0L -> 0L
+            rawExpiry <= 315_360_000L -> nowSeconds + rawExpiry
+            else -> rawExpiry
+        }
+
         runCatching {
-            val threadId = Telephony.Threads.getOrCreateThreadId(context, notification.sender)
+            val threadId = Telephony.Threads.getOrCreateThreadId(context, sender)
             val values = ContentValues().apply {
                 put(Telephony.Mms.THREAD_ID, threadId)
-                put(Telephony.Mms.DATE, System.currentTimeMillis() / 1000L)
-                put(Telephony.Mms.MESSAGE_BOX, 1)
+                put(Telephony.Mms.DATE, nowSeconds)
+                put(Telephony.Mms.MESSAGE_BOX, Telephony.Mms.MESSAGE_BOX_INBOX)
                 put(Telephony.Mms.READ, 0)
                 put(Telephony.Mms.SEEN, 0)
                 put(Telephony.Mms.MESSAGE_TYPE, 130)
-                put(Telephony.Mms.CONTENT_LOCATION, notification.contentLocation)
-                put(Telephony.Mms.TRANSACTION_ID, notification.transactionId)
+                put(Telephony.Mms.CONTENT_LOCATION, contentLocation)
+                put(Telephony.Mms.TRANSACTION_ID, transactionId)
+                put(Telephony.Mms.MESSAGE_SIZE, notification.messageSize)
+                if (expiryTimestamp > 0L) put(Telephony.Mms.EXPIRY, expiryTimestamp)
+                notification.subject?.string?.takeIf { it.isNotBlank() }?.let {
+                    put(Telephony.Mms.SUBJECT, it)
+                }
+                put(Telephony.Mms.RETRIEVE_STATUS, Telephony.Mms.RETRIEVE_STATUS_DEFERRED)
             }
             val messageUri = context.contentResolver.insert(Telephony.Mms.CONTENT_URI, values)
                 ?: error("Unable to create the incoming MMS record")
@@ -58,7 +95,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
 
             SmsManager.getDefault().downloadMultimediaMessage(
                 context,
-                notification.contentLocation,
+                contentLocation,
                 messageUri,
                 null,
                 pendingIntent
@@ -71,74 +108,29 @@ class MmsDeliverReceiver : BroadcastReceiver() {
     }
 }
 
-/**
- * Reads only the notification fields needed to start a carrier download.
- * Android's telephony service handles the downloaded PDU and its parts.
- */
-private data class MmsNotification(
-    val sender: String,
-    val contentLocation: String,
-    val transactionId: String
-) {
-    companion object {
-        fun parse(pdu: ByteArray): MmsNotification? {
-            val sender = readFromHeader(pdu) ?: return null
-            val location = readTextHeader(pdu, 0x83)
-                ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-                ?: return null
-            val transaction = readTextHeader(pdu, 0x98).orEmpty()
-            return MmsNotification(sender, location, transaction)
-        }
-
-        private fun readTextHeader(bytes: ByteArray, token: Int): String? {
-            for (index in bytes.indices) {
-                if ((bytes[index].toInt() and 0xFF) != token) continue
-                val start = index + 1
-                if (start >= bytes.size) continue
-                val end = (start until bytes.size).firstOrNull { bytes[it].toInt() == 0 }
-                    ?: continue
-                if (end == start) continue
-                val value = bytes.copyOfRange(start, end).toString(Charsets.ISO_8859_1)
-                if (value.all { it.code in 0x20..0x7E }) return value
-            }
-            return null
-        }
-
-        private fun readFromHeader(bytes: ByteArray): String? {
-            for (index in bytes.indices) {
-                if ((bytes[index].toInt() and 0xFF) != 0x89) continue
-                var cursor = index + 1
-                if (cursor >= bytes.size) continue
-
-                val first = bytes[cursor].toInt() and 0xFF
-                if (first <= 30) {
-                    cursor++
-                } else if (first == 31) {
-                    cursor += 2
-                } else {
-                    continue
-                }
-                if (cursor >= bytes.size) continue
-                if ((bytes[cursor].toInt() and 0xFF) == 0x80) cursor++
-                if (cursor >= bytes.size) continue
-
-                val end = (cursor until bytes.size).firstOrNull { bytes[it].toInt() == 0 }
-                    ?: continue
-                if (end <= cursor) continue
-                val encoded = bytes.copyOfRange(cursor, end).toString(Charsets.ISO_8859_1)
-                val address = encoded.substringBefore("/TYPE=").trim()
-                if (address.matches(Regex("[+0-9][+0-9(). -]{4,}"))) return address
-            }
-            return null
-        }
-    }
-}
-
 class MmsDownloadStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_MMS_DOWNLOAD_RESULT) return
+        val messageUri = intent.getStringExtra("message_uri")?.let(Uri::parse)
+        if (messageUri != null) {
+            val retrieveStatus = if (resultCode == Activity.RESULT_OK) {
+                Telephony.Mms.RETRIEVE_STATUS_RETRIEVED
+            } else {
+                Telephony.Mms.RETRIEVE_STATUS_ERROR
+            }
+            runCatching {
+                context.contentResolver.update(
+                    messageUri,
+                    ContentValues().apply {
+                        put(Telephony.Mms.RETRIEVE_STATUS, retrieveStatus)
+                    },
+                    null,
+                    null
+                )
+            }
+        }
         context.sendBroadcast(
-            Intent("com.nexis.messages.SMS_DATABASE_CHANGED").setPackage(context.packageName)
+            Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName)
         )
     }
 }

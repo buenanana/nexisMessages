@@ -943,6 +943,21 @@ private fun sendMmsImageMessage(
             )
         } ?: return "Android opened the image picker result, but couldn't decode the image."
 
+        if (bitmap.width <= 0 || bitmap.height <= 0) {
+            return "The selected image has invalid dimensions."
+        }
+        val validationStream = java.io.ByteArrayOutputStream()
+        val encodedSuccessfully = bitmap.compress(
+            android.graphics.Bitmap.CompressFormat.JPEG,
+            90,
+            validationStream
+        )
+        val encodedImage = validationStream.toByteArray()
+        validationStream.close()
+        if (!encodedSuccessfully || encodedImage.isEmpty()) {
+            return "The selected image couldn't be encoded as JPEG."
+        }
+
         val settings = MmsSettings().apply {
             setUseSystemSending(true)
         }
