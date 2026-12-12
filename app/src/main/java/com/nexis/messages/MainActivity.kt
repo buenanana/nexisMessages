@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -106,8 +107,11 @@ private fun ConversationsScreen(
     onTabSelected: (Int) -> Unit,
     onNewMessage: () -> Unit
 ) {
-    val tabs = listOf("all", "unread", "unknown")
-    val tabWidths = remember { mutableStateListOf(0, 0, 0) }
+    val tabs = listOf("threads", "spam")
+    val tabWidths = remember { mutableStateListOf(0, 0) }
+    val conversations = remember { mutableStateListOf(*previewConversations.toTypedArray()) }
+    val selectedConversations = remember { mutableStateListOf<String>() }
+    var selectionMode by remember { mutableStateOf(false) }
     val pagerState = rememberPagerState(
         initialPage = selectedTab,
         pageCount = { tabs.size }
@@ -144,7 +148,7 @@ private fun ConversationsScreen(
                             .background(appBarColor)
                             .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 12.dp)
                     ) {
-                        listOf("settings", "archived", "scheduled", "blocked numbers", "about")
+                        listOf("mark all as read", "blocked", "settings")
                             .forEach { item ->
                                 Text(
                                     text = item,
@@ -154,7 +158,15 @@ private fun ConversationsScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             menuExpanded = false
-                                            selectedMenuItem = item
+                                            if (item == "mark all as read") {
+                                                conversations.indices.forEach { index ->
+                                                    conversations[index] = conversations[index].copy(unreadCount = 0)
+                                                }
+                                                selectedConversations.clear()
+                                                selectionMode = false
+                                            } else {
+                                                selectedMenuItem = item
+                                            }
                                         }
                                         .padding(vertical = 11.dp)
                                 )
@@ -173,42 +185,39 @@ private fun ConversationsScreen(
                 ) {
                     IconButton(
                         onClick = {
+                            menuExpanded = false
+                            onNewMessage()
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "New message", tint = appBarContent)
+                    }
+                    IconButton(
+                        onClick = {
                             searchOpen = !searchOpen
                             if (!searchOpen) searchQuery = ""
                             menuExpanded = false
                         },
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search conversations",
-                            tint = appBarContent
-                        )
+                        Icon(Icons.Default.Search, contentDescription = "Search conversations", tint = appBarContent)
                     }
-                    Spacer(Modifier.width(12.dp))
                     IconButton(
                         onClick = {
+                            selectionMode = !selectionMode
+                            selectedConversations.clear()
                             menuExpanded = false
-                            onNewMessage()
                         },
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "New message",
-                            tint = appBarContent
-                        )
+                        Icon(Icons.Default.CheckBox, contentDescription = "Select conversations", tint = appBarContent)
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = { menuExpanded = !menuExpanded },
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreHoriz,
-                            contentDescription = if (menuExpanded) "Close menu" else "More options",
-                            tint = appBarContent
-                        )
+                        Icon(Icons.Default.MoreHoriz, contentDescription = if (menuExpanded) "Close menu" else "More options", tint = appBarContent)
                     }
                 }
             }
@@ -297,6 +306,13 @@ private fun ConversationsScreen(
                 ConversationListPage(
                     selectedPage = page,
                     searchQuery = searchQuery,
+                    conversations = conversations,
+                    selectionMode = selectionMode,
+                    selectedConversations = selectedConversations,
+                    onConversationSelected = { name ->
+                        if (name in selectedConversations) selectedConversations.remove(name)
+                        else selectedConversations.add(name)
+                    },
                     onNewMessage = onNewMessage
                 )
             }
@@ -324,14 +340,14 @@ private data class ConversationPreview(
     val message: String,
     val time: String,
     val unreadCount: Int = 0,
-    val unknownSender: Boolean = false
+    val spam: Boolean = false
 )
 
 private val previewConversations = listOf(
     ConversationPreview("Alex Morgan", "That sounds good, see you then.", "10:42 AM", 2),
     ConversationPreview("Jordan Lee", "You: I'll send it over later", "Yesterday"),
     ConversationPreview("Sam Taylor", "Are we still meeting tomorrow?", "Yesterday", 1),
-    ConversationPreview("Unknown number", "Your delivery is on its way.", "Monday", unknownSender = true),
+    ConversationPreview("Unknown number", "Your delivery is on its way.", "Monday", spam = true),
     ConversationPreview("Casey", "Thanks! That helped a lot.", "Sunday")
 )
 
@@ -339,21 +355,21 @@ private val previewConversations = listOf(
 private fun ConversationListPage(
     selectedPage: Int,
     searchQuery: String,
+    conversations: List<ConversationPreview>,
+    selectionMode: Boolean,
+    selectedConversations: List<String>,
+    onConversationSelected: (String) -> Unit,
     onNewMessage: () -> Unit
 ) {
-    val conversations = previewConversations.filter { conversation ->
-        val matchesTab = when (selectedPage) {
-            1 -> conversation.unreadCount > 0
-            2 -> conversation.unknownSender
-            else -> true
-        }
+    val visibleConversations = conversations.filter { conversation ->
+        val matchesTab = if (selectedPage == 1) conversation.spam else !conversation.spam
         val matchesSearch = searchQuery.isBlank() ||
             conversation.name.contains(searchQuery, ignoreCase = true) ||
             conversation.message.contains(searchQuery, ignoreCase = true)
         matchesTab && matchesSearch
     }
 
-    if (conversations.isEmpty()) {
+    if (visibleConversations.isEmpty()) {
         EmptyConversationsPage(
             selectedPage = selectedPage,
             searchQuery = searchQuery,
@@ -366,8 +382,13 @@ private fun ConversationListPage(
                 .verticalScroll(rememberScrollState())
                 .padding(top = 8.dp, bottom = 16.dp)
         ) {
-            conversations.forEachIndexed { index, conversation ->
-                ConversationRow(conversation)
+            visibleConversations.forEachIndexed { index, conversation ->
+                ConversationRow(
+                    conversation = conversation,
+                    selectionMode = selectionMode,
+                    selected = conversation.name in selectedConversations,
+                    onClick = { onConversationSelected(conversation.name) }
+                )
                 if (index != conversations.lastIndex) {
                     Box(
                         modifier = Modifier
@@ -383,15 +404,34 @@ private fun ConversationListPage(
 }
 
 @Composable
-private fun ConversationRow(conversation: ConversationPreview) {
+private fun ConversationRow(
+    conversation: ConversationPreview,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
     val textColor = MaterialTheme.colorScheme.onBackground
     val secondaryColor = textColor.copy(alpha = 0.58f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(enabled = selectionMode, onClick = onClick)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
             .padding(horizontal = 24.dp, vertical = 17.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (selectionMode) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 14.dp)
+                    .size(20.dp)
+                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape)
+            ) {
+                if (selected) {
+                    Icon(Icons.Default.CheckBox, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -479,9 +519,8 @@ private fun EmptyConversationsPage(
             Text(
                 text = when {
                     searchQuery.isNotBlank() -> "No results"
-                    selectedPage == 1 -> "All caught up"
-                    selectedPage == 2 -> "No unknown senders"
-                    else -> "No conversations yet"
+                    selectedPage == 1 -> "No spam"
+                    else -> "No threads yet"
                 },
                 fontSize = 23.sp,
                 fontWeight = FontWeight.Light,
@@ -491,9 +530,8 @@ private fun EmptyConversationsPage(
             Text(
                 text = when {
                     searchQuery.isNotBlank() -> "Try searching for a different name or message."
-                    selectedPage == 1 -> "Unread messages will appear here."
-                    selectedPage == 2 -> "Messages from unfamiliar numbers will appear here."
-                    else -> "Your messages will appear here once they're available."
+                    selectedPage == 1 -> "Messages identified as spam will appear here."
+                    else -> "Your conversations will appear here once they're available."
                 },
                 fontSize = 14.sp,
                 lineHeight = 21.sp,
