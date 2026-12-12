@@ -6,10 +6,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,7 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -40,20 +41,26 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexis.messages.ui.theme.NexisMessagesTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,22 +101,30 @@ private fun ConversationsScreen(
     onNewMessage: () -> Unit
 ) {
     val tabs = listOf("all", "unread", "unknown")
+    val pagerState = rememberPagerState(
+        initialPage = selectedTab,
+        pageCount = { tabs.size }
+    )
+    val scope = rememberCoroutineScope()
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var selectedMenuItem by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(selectedTab) {
+        if (pagerState.currentPage != selectedTab) {
+            pagerState.animateScrollToPage(selectedTab)
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            onTabSelected(page)
+        }
+    }
+
     val darkTheme = isSystemInDarkTheme()
-    val appBarColor = if (darkTheme) {
-        Color(0xFF303030)
-    } else {
-        Color(0xFFE3E3E3)
-    }
-    val appBarContent = if (darkTheme) {
-        Color.White
-    } else {
-        Color(0xFF202020)
-    }
+    val appBarColor = if (darkTheme) Color(0xFF303030) else Color(0xFFE3E3E3)
+    val appBarContent = if (darkTheme) Color.White else Color(0xFF202020)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -122,26 +137,21 @@ private fun ConversationsScreen(
                             .background(appBarColor)
                             .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 12.dp)
                     ) {
-                        listOf(
-                            "settings",
-                            "archived",
-                            "scheduled",
-                            "blocked numbers",
-                            "about"
-                        ).forEach { item ->
-                            Text(
-                                text = item,
-                                color = appBarContent,
-                                fontSize = 16.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        menuExpanded = false
-                                        selectedMenuItem = item
-                                    }
-                                    .padding(vertical = 11.dp)
-                            )
-                        }
+                        listOf("settings", "archived", "scheduled", "blocked numbers", "about")
+                            .forEach { item ->
+                                Text(
+                                    text = item,
+                                    color = appBarContent,
+                                    fontSize = 16.sp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            menuExpanded = false
+                                            selectedMenuItem = item
+                                        }
+                                        .padding(vertical = 11.dp)
+                                )
+                            }
                     }
                 }
 
@@ -152,7 +162,7 @@ private fun ConversationsScreen(
                         .background(appBarColor)
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     IconButton(
                         onClick = {
@@ -168,6 +178,7 @@ private fun ConversationsScreen(
                             tint = appBarContent
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
                     IconButton(
                         onClick = {
                             menuExpanded = false
@@ -181,6 +192,7 @@ private fun ConversationsScreen(
                             tint = appBarContent
                         )
                     }
+                    Spacer(Modifier.width(12.dp))
                     IconButton(
                         onClick = { menuExpanded = !menuExpanded },
                         modifier = Modifier.size(48.dp)
@@ -206,33 +218,48 @@ private fun ConversationsScreen(
                 letterSpacing = 2.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
-                modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 18.dp)
+                modifier = Modifier.padding(start = 24.dp, top = 24.dp, bottom = 12.dp)
             )
 
-            Row(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp)
-                    .animateContentSize()
+                    .height(66.dp)
+                    .clipToBounds()
             ) {
-                tabs.forEachIndexed { index, label ->
-                    val selected = selectedTab == index
-                    Text(
-                        text = label,
-                        fontSize = if (selected) 36.sp else 32.sp,
-                        lineHeight = 40.sp,
-                        letterSpacing = (-1.2).sp,
-                        fontWeight = FontWeight.Light,
-                        color = MaterialTheme.colorScheme.onBackground.copy(
-                            alpha = if (selected) 1f else 0.48f
-                        ),
-                        modifier = Modifier
-                            .clickable { onTabSelected(index) }
-                            .padding(start = if (index == 0) 24.dp else 22.dp, end = 2.dp)
-                    )
+                val titleOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                Row(
+                    modifier = Modifier
+                        .width(690.dp)
+                        .graphicsLayer {
+                            // The pivot title travels more slowly than the page content.
+                            translationX = -titleOffset * 230.dp.toPx()
+                        }
+                ) {
+                    tabs.forEachIndexed { index, label ->
+                        Box(
+                            modifier = Modifier
+                                .width(230.dp)
+                                .height(62.dp)
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(index) }
+                                }
+                                .padding(start = 24.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = label,
+                                fontSize = 42.sp,
+                                lineHeight = 48.sp,
+                                letterSpacing = (-1.5).sp,
+                                fontWeight = FontWeight.Light,
+                                color = MaterialTheme.colorScheme.onBackground.copy(
+                                    alpha = if (pagerState.currentPage == index) 1f else 0.55f
+                                )
+                            )
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.width(24.dp))
             }
 
             if (searchOpen) {
@@ -247,68 +274,16 @@ private fun ConversationsScreen(
                 )
             }
 
-            Box(
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 28.dp, vertical = 20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(80.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ChatBubbleOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(38.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(22.dp))
-                    Text(
-                        text = when (selectedTab) {
-                            1 -> "All caught up"
-                            2 -> "No unknown senders"
-                            else -> "No conversations yet"
-                        },
-                        fontSize = 23.sp,
-                        fontWeight = FontWeight.Light,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(9.dp))
-                    Text(
-                        text = when (selectedTab) {
-                            1 -> "Unread messages will appear here."
-                            2 -> "Messages from unfamiliar numbers will appear here."
-                            else -> "Your messages will appear here once they're available."
-                        },
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.60f)
-                    )
-                    Spacer(modifier = Modifier.height(22.dp))
-                    Button(
-                        onClick = onNewMessage,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Text(
-                            text = "START A CONVERSATION",
-                            fontSize = 12.sp,
-                            letterSpacing = 0.7.sp
-                        )
-                    }
-                }
+                    .animateContentSize()
+            ) { page ->
+                EmptyConversationsPage(
+                    selectedPage = page,
+                    onNewMessage = onNewMessage
+                )
             }
         }
     }
@@ -316,12 +291,7 @@ private fun ConversationsScreen(
     selectedMenuItem?.let { item ->
         AlertDialog(
             onDismissRequest = { selectedMenuItem = null },
-            title = {
-                Text(
-                    text = item,
-                    fontWeight = FontWeight.Light
-                )
-            },
+            title = { Text(text = item, fontWeight = FontWeight.Light) },
             text = {
                 Text("This section will be implemented as nexis Messages gains its messaging features.")
             },
@@ -331,6 +301,76 @@ private fun ConversationsScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun EmptyConversationsPage(
+    selectedPage: Int,
+    onNewMessage: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(80.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(22.dp))
+            Text(
+                text = when (selectedPage) {
+                    1 -> "All caught up"
+                    2 -> "No unknown senders"
+                    else -> "No conversations yet"
+                },
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Light,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Spacer(modifier = Modifier.height(9.dp))
+            Text(
+                text = when (selectedPage) {
+                    1 -> "Unread messages will appear here."
+                    2 -> "Messages from unfamiliar numbers will appear here."
+                    else -> "Your messages will appear here once they're available."
+                },
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.60f)
+            )
+            Spacer(modifier = Modifier.height(22.dp))
+            Button(
+                onClick = onNewMessage,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Text(
+                    text = "START A CONVERSATION",
+                    fontSize = 12.sp,
+                    letterSpacing = 0.7.sp
+                )
+            }
+        }
     }
 }
 
@@ -403,4 +443,3 @@ private fun NewMessageScreen(onBack: () -> Unit) {
         }
     }
 }
-
