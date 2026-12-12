@@ -1084,7 +1084,8 @@ private data class ConversationMessage(
     val dateLabel: String,
     val isRead: Boolean,
     val timestamp: Long,
-    val imageUris: List<Uri> = emptyList()
+    val imageUris: List<Uri> = emptyList(),
+    val mmsStatusText: String? = null
 )
 
 private suspend fun loadSmsMessages(
@@ -1187,7 +1188,9 @@ private suspend fun loadSmsMessages(
                     ),
                     isRead = cursor.getInt(readCol) != 0,
                     timestamp = timestamp,
-                    imageUris = imageUris
+                    imageUris = imageUris,
+                    mmsStatusText = context.getSharedPreferences("mms_diagnostics", Context.MODE_PRIVATE)
+                        .getString(mmsId.toString(), null)
                 )
             )
         }
@@ -1572,6 +1575,15 @@ private fun ConversationDetailScreen(
                                         fontSize = 16.sp,
                                         lineHeight = 23.sp,
                                         color = Color.White
+                                    )
+                                }
+                                message.mmsStatusText?.let { status ->
+                                    Text(
+                                        text = status,
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        color = Color.White.copy(alpha = 0.78f)
                                     )
                                 }
                                 Text(

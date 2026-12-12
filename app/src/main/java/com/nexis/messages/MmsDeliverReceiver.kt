@@ -19,11 +19,8 @@ private const val ACTION_SMS_DATABASE_CHANGED = "com.nexis.messages.SMS_DATABASE
 private const val RETRIEVE_STATUS_RETRIEVED = 0x81
 private const val RETRIEVE_STATUS_DEFERRED = 0x83
 private const val RETRIEVE_STATUS_ERROR = 0xC0
+private const val MMS_DIAGNOSTICS = "mms_diagnostics"
 
-/**
- * Parses an incoming M-Notification.ind with the MMS library's PDU parser,
- * stores its metadata, and asks Android telephony to retrieve the full PDU.
- */
 class MmsDeliverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.WAP_PUSH_DELIVER_ACTION) return
@@ -40,9 +37,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
         }
 
         val sender = notification.from?.string
-            ?.substringBefore("/TYPE=")
-            ?.trim()
-            ?.takeIf { it.isNotBlank() } ?: run {
+            ?.substringBefore("/TYPE=")?.trim()?.takeIf { it.isNotBlank() } ?: run {
                 resultCode = Activity.RESULT_CANCELED
                 return
             }
@@ -53,8 +48,7 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 return
             }
         val transactionId = notification.transactionId
-            ?.toString(Charsets.ISO_8859_1)
-            .orEmpty()
+            ?.toString(Charsets.ISO_8859_1).orEmpty()
         val nowSeconds = System.currentTimeMillis() / 1000L
         val rawExpiry = notification.expiry
         val expiryTimestamp = when {
@@ -83,6 +77,10 @@ class MmsDeliverReceiver : BroadcastReceiver() {
             }
             val messageUri = context.contentResolver.insert(Telephony.Mms.CONTENT_URI, values)
                 ?: error("Unable to create the incoming MMS record")
+            context.getSharedPreferences(MMS_DIAGNOSTICS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(messageUri.lastPathSegment, "Waiting to download attachment…")
+                .apply()
 
             val callback = Intent(context, MmsDownloadStatusReceiver::class.java).apply {
                 action = ACTION_MMS_DOWNLOAD_RESULT
@@ -95,18 +93,17 @@ class MmsDeliverReceiver : BroadcastReceiver() {
                 callback,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-
             SmsManager.getDefault().downloadMultimediaMessage(
-                context,
-                contentLocation,
-                messageUri,
-                null,
-                pendingIntent
+                context, contentLocation, messageUri, null, pendingIntent
             )
         }.onSuccess {
             resultCode = Activity.RESULT_OK
-        }.onFailure {
+        }.onFailure { error ->
             resultCode = Activity.RESULT_CANCELED
+            context.getSharedPreferences(MMS_DIAGNOSTICS, Context.MODE_PRIVATE)
+                .edit()
+                .putString("last_error", "MMS setup failed: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
+                .apply()
         }
     }
 }
@@ -116,24 +113,48 @@ class MmsDownloadStatusReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_MMS_DOWNLOAD_RESULT) return
         val messageUri = intent.getStringExtra("message_uri")?.let(Uri::parse)
         if (messageUri != null) {
-            val retrieveStatus = if (resultCode == Activity.RESULT_OK) {
-                RETRIEVE_STATUS_RETRIEVED
-            } else {
-                RETRIEVE_STATUS_ERROR
-            }
+            val messageId = messageUri.lastPathSegment.orEmpty()
+            val httpStatus = intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, -1)
+            val downloadResult = resultCode
+            val partCount = runCatching {
+                context.contentResolver.query(
+                    Uri.parse("content://mms/part"),
+                    arrayOf("_id", "ct"),
+                    "mid = ?",
+                    arrayOf(messageId),
+                    null
+                )?.use { it.count } ?: 0
+            }.getOrDefault(-1)
+            val success = downloadResult == Activity.RESULT_OK &&
+                (httpStatus == -1 || httpStatus in 200..299) && partCount > 0
             runCatching {
                 context.contentResolver.update(
                     messageUri,
                     ContentValues().apply {
-                        put(Telephony.Mms.RETRIEVE_STATUS, retrieveStatus)
+                        put(
+                            Telephony.Mms.RETRIEVE_STATUS,
+                            if (success) RETRIEVE_STATUS_RETRIEVED else RETRIEVE_STATUS_ERROR
+                        )
                     },
                     null,
                     null
                 )
             }
+            val diagnostic = when {
+                success -> "Attachment downloaded • $partCount part(s)"
+                downloadResult != Activity.RESULT_OK ->
+                    "Download failed • Android result $downloadResult" +
+                        if (httpStatus >= 0) " • HTTP $httpStatus" else ""
+                httpStatus in 300..599 -> "Download failed • HTTP $httpStatus"
+                partCount == 0 -> "Download returned successfully, but no attachment parts were saved" +
+                    if (httpStatus >= 0) " • HTTP $httpStatus" else ""
+                else -> "Download incomplete • result $downloadResult • HTTP $httpStatus • parts $partCount"
+            }
+            context.getSharedPreferences(MMS_DIAGNOSTICS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(messageId, diagnostic)
+                .apply()
         }
-        context.sendBroadcast(
-            Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName)
-        )
+        context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
     }
 }
