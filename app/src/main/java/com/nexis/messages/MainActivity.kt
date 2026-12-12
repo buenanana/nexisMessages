@@ -427,7 +427,7 @@ private fun ConversationRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = selectionMode, onClick = onClick)
+            .clickable(onClick = onClick)
             .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f) else Color.Transparent)
             .padding(horizontal = 24.dp, vertical = 17.dp),
         verticalAlignment = Alignment.CenterVertically
