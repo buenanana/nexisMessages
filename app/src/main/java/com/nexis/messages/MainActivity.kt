@@ -86,6 +86,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -527,15 +529,23 @@ private fun SmsPermissionScreen(onRequestPermission: () -> Unit) {
 private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
     if (threadId < 0L) return
     withContext(Dispatchers.IO) {
+        val values = ContentValues().apply {
+            put(Telephony.Sms.READ, 1)
+            put(Telephony.Sms.SEEN, 1)
+        }
         runCatching {
-            val values = ContentValues().apply {
-                put(Telephony.Sms.READ, 1)
-                put(Telephony.Sms.SEEN, 1)
-            }
+            context.contentResolver.update(
+                Uri.withAppendedPath(Telephony.Threads.CONTENT_URI, threadId.toString()),
+                values,
+                null,
+                null
+            )
+        }
+        runCatching {
             context.contentResolver.update(
                 Telephony.Sms.CONTENT_URI,
                 values,
-                "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0",
+                "${Telephony.Sms.THREAD_ID} = ?",
                 arrayOf(threadId.toString())
             )
         }
@@ -545,17 +555,15 @@ private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
 
 private suspend fun markAllSmsAsRead(context: Context) {
     withContext(Dispatchers.IO) {
+        val values = ContentValues().apply {
+            put(Telephony.Sms.READ, 1)
+            put(Telephony.Sms.SEEN, 1)
+        }
         runCatching {
-            val values = ContentValues().apply {
-                put(Telephony.Sms.READ, 1)
-                put(Telephony.Sms.SEEN, 1)
-            }
-            context.contentResolver.update(
-                Telephony.Sms.CONTENT_URI,
-                values,
-                "${Telephony.Sms.READ} = 0",
-                null
-            )
+            context.contentResolver.update(Telephony.Threads.CONTENT_URI, values, null, null)
+        }
+        runCatching {
+            context.contentResolver.update(Telephony.Sms.CONTENT_URI, values, null, null)
         }
     }
     context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
@@ -907,7 +915,8 @@ private data class ConversationMessage(
     val text: String,
     val sentByMe: Boolean,
     val time: String,
-    val dateLabel: String
+    val dateLabel: String,
+    val isRead: Boolean
 )
 
 private suspend fun loadSmsMessages(
@@ -921,7 +930,8 @@ private suspend fun loadSmsMessages(
         Telephony.Sms._ID,
         Telephony.Sms.BODY,
         Telephony.Sms.DATE,
-        Telephony.Sms.TYPE
+        Telephony.Sms.TYPE,
+        Telephony.Sms.READ
     )
     context.contentResolver.query(
         Telephony.Sms.CONTENT_URI,
@@ -934,6 +944,7 @@ private suspend fun loadSmsMessages(
         val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
         val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
         val typeCol = cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE)
+        val readCol = cursor.getColumnIndexOrThrow(Telephony.Sms.READ)
         while (cursor.moveToNext()) {
             val timestamp = cursor.getLong(dateCol)
             val type = cursor.getInt(typeCol)
@@ -955,7 +966,8 @@ private suspend fun loadSmsMessages(
                     text = cursor.getString(bodyCol).orEmpty(),
                     sentByMe = sentByMe,
                     time = time,
-                    dateLabel = dateLabel
+                    dateLabel = dateLabel,
+                    isRead = cursor.getInt(readCol) != 0
                 )
             )
         }
@@ -969,11 +981,6 @@ private fun ConversationDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    LaunchedEffect(conversation.threadId) {
-        if (conversation.threadId >= 0L) {
-            markSmsThreadAsRead(context, conversation.threadId)
-        }
-    }
     var pendingMessage by remember { mutableStateOf<String?>(null) }
     var lastSentBody by remember { mutableStateOf<String?>(null) }
     var lastSentAt by remember { mutableStateOf(0L) }
@@ -999,6 +1006,8 @@ private fun ConversationDetailScreen(
     val messages = remember(conversation.threadId) { mutableStateListOf<ConversationMessage>() }
     val scrollState = rememberScrollState()
     val scrollScope = rememberCoroutineScope()
+    var viewportTop by remember { mutableStateOf(0f) }
+    val messagePositions = remember(conversation.threadId) { mutableMapOf<Long, Float>() }
     var hasLoadedMessages by remember(conversation.threadId) { mutableStateOf(false) }
     var newUnreadCount by remember(conversation.threadId) { mutableIntStateOf(0) }
     var refreshToken by remember(conversation.threadId) { mutableIntStateOf(0) }
@@ -1028,6 +1037,9 @@ private fun ConversationDetailScreen(
     LaunchedEffect(conversation.threadId, refreshToken) {
         val latestMessages = loadSmsMessages(context, conversation.threadId)
         val isInitialLoad = !hasLoadedMessages
+        val firstUnreadId = if (isInitialLoad) {
+            latestMessages.firstOrNull { !it.sentByMe && !it.isRead }?.id
+        } else null
         val wasAtBottom = scrollState.maxValue - scrollState.value <= 64
         val existingIds = messages.mapTo(mutableSetOf()) { it.id }
         val newMessages = latestMessages.filter { it.id !in existingIds }
@@ -1044,7 +1056,13 @@ private fun ConversationDetailScreen(
         if (isInitialLoad) {
             hasLoadedMessages = true
             withFrameNanos { }
-            scrollState.scrollTo(scrollState.maxValue)
+            val unreadTop = firstUnreadId?.let { messagePositions[it] }
+            if (unreadTop != null) {
+                val target = (scrollState.value + unreadTop - viewportTop).toInt().coerceAtLeast(0)
+                scrollState.scrollTo(target.coerceAtMost(scrollState.maxValue))
+            } else {
+                scrollState.scrollTo(scrollState.maxValue)
+            }
         } else if (newMessages.isNotEmpty()) {
             val hasOutgoingMessage = newMessages.any { it.sentByMe }
             val isRecentSelfEcho = newMessages.any { message ->
@@ -1064,6 +1082,9 @@ private fun ConversationDetailScreen(
             } else {
                 newUnreadCount += newMessages.count { !it.sentByMe }
             }
+        }
+        if (conversation.threadId >= 0L) {
+            markSmsThreadAsRead(context, conversation.threadId)
         }
     }
 
@@ -1217,6 +1238,7 @@ private fun ConversationDetailScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .onGloballyPositioned { viewportTop = it.positionInRoot().y }
             ) {
                 Column(
                     modifier = Modifier
@@ -1239,7 +1261,11 @@ private fun ConversationDetailScreen(
                         previousDateLabel = message.dateLabel
                     }
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned {
+                                messagePositions[message.id] = it.positionInRoot().y
+                            },
                         horizontalAlignment = if (message.sentByMe) Alignment.End else Alignment.Start
                     ) {
                         Box(
