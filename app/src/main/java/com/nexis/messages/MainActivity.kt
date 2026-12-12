@@ -67,7 +67,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
@@ -312,9 +311,8 @@ private fun ConversationsScreen(
         }
     }
 
-    val darkTheme = isSystemInDarkTheme()
-    val appBarColor = if (darkTheme) Color(0xFF303030) else Color(0xFFE3E3E3)
-    val appBarContent = if (darkTheme) Color.White else Color(0xFF202020)
+    val appBarColor = Color(0xFF202020)
+    val appBarContent = Color.White
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -353,48 +351,36 @@ private fun ConversationsScreen(
                     }
                 }
 
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(68.dp)
                         .background(appBarColor)
                         .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                    contentAlignment = Alignment.Center
                 ) {
-                    IconButton(
-                        onClick = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MainActionIcon(Icons.Default.Add, "New message", appBarContent) {
                             menuExpanded = false
                             onNewMessage()
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "New message", tint = appBarContent)
-                    }
-                    IconButton(
-                        onClick = {
+                        }
+                        MainActionIcon(Icons.Default.Search, "Search conversations", appBarContent) {
                             searchOpen = !searchOpen
                             if (!searchOpen) searchQuery = ""
                             menuExpanded = false
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.Default.Search, contentDescription = "Search conversations", tint = appBarContent)
-                    }
-                    IconButton(
-                        onClick = {
+                        }
+                        MainActionIcon(Icons.Default.CheckBox, "Select conversations", appBarContent) {
                             selectionMode = !selectionMode
                             selectedConversations.clear()
                             menuExpanded = false
-                        },
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(Icons.Default.CheckBox, contentDescription = "Select conversations", tint = appBarContent)
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
                     IconButton(
                         onClick = { menuExpanded = !menuExpanded },
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)
                     ) {
                         Icon(Icons.Default.MoreHoriz, contentDescription = if (menuExpanded) "Close menu" else "More options", tint = appBarContent)
                     }
@@ -1446,18 +1432,13 @@ private fun ConversationDetailScreen(
                     )
                     ConversationActionIcon(
                         icon = Icons.Default.AttachFile,
-                        description = "Attach file",
-                        onClick = { dialogMessage = "File attachments aren't available yet." }
+                        description = "Add attachment",
+                        onClick = { imagePickerLauncher.launch("image/*") }
                     )
                     ConversationActionIcon(
                         icon = Icons.Default.Mic,
                         description = "Voice message",
                         onClick = { dialogMessage = "Voice recording isn't available yet." }
-                    )
-                    ConversationActionIcon(
-                        icon = Icons.Default.Image,
-                        description = "Add image",
-                        onClick = { imagePickerLauncher.launch("image/*") }
                     )
                     IconButton(onClick = { overflowOpen = !overflowOpen }) {
                         Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = Color.White)
@@ -1753,6 +1734,28 @@ private fun ConversationDetailScreen(
 }
 
 @Composable
+private fun MainActionIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(54.dp)
+            .border(width = 1.5.dp, color = tint.copy(alpha = 0.95f), shape = CircleShape)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
+            modifier = Modifier.size(30.dp)
+        )
+    }
+}
+
+@Composable
 private fun ConversationActionIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
@@ -1774,7 +1777,7 @@ private fun ConversationActionIcon(
             imageVector = icon,
             contentDescription = description,
             tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
-            modifier = Modifier.size(25.dp)
+            modifier = Modifier.size(30.dp)
         )
     }
 }
