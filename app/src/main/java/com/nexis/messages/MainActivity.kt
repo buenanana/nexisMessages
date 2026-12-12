@@ -74,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -856,6 +857,7 @@ class SmsSendStatusReceiver : BroadcastReceiver() {
 }
 
 private data class ConversationMessage(
+    val id: Long,
     val text: String,
     val sentByMe: Boolean,
     val time: String,
@@ -870,6 +872,7 @@ private suspend fun loadSmsMessages(
 
     val messages = mutableListOf<ConversationMessage>()
     val projection = arrayOf(
+        Telephony.Sms._ID,
         Telephony.Sms.BODY,
         Telephony.Sms.DATE,
         Telephony.Sms.TYPE
@@ -881,6 +884,7 @@ private suspend fun loadSmsMessages(
         arrayOf(threadId.toString()),
         "${Telephony.Sms.DATE} ASC"
     )?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(Telephony.Sms._ID)
         val bodyCol = cursor.getColumnIndexOrThrow(Telephony.Sms.BODY)
         val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
         val typeCol = cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE)
@@ -901,6 +905,7 @@ private suspend fun loadSmsMessages(
             )
             messages.add(
                 ConversationMessage(
+                    id = cursor.getLong(idCol),
                     text = cursor.getString(bodyCol).orEmpty(),
                     sentByMe = sentByMe,
                     time = time,
@@ -962,8 +967,15 @@ private fun ConversationDetailScreen(
         }
     }
     LaunchedEffect(conversation.threadId, refreshToken) {
-        messages.clear()
-        messages.addAll(loadSmsMessages(context, conversation.threadId))
+        val latestMessages = loadSmsMessages(context, conversation.threadId)
+        latestMessages.forEach { latest ->
+            val existingIndex = messages.indexOfFirst { it.id == latest.id }
+            if (existingIndex < 0) {
+                messages.add(latest)
+            } else if (messages[existingIndex] != latest) {
+                messages[existingIndex] = latest
+            }
+        }
     }
     var overflowOpen by remember { mutableStateOf(false) }
     val barColor = Color(0xFF202020)
@@ -1114,6 +1126,7 @@ private fun ConversationDetailScreen(
             ) {
                 var previousDateLabel: String? = null
                 messages.forEach { message ->
+                    key(message.id) {
                     if (message.dateLabel != previousDateLabel) {
                         Text(
                             text = message.dateLabel.uppercase(),
@@ -1161,6 +1174,7 @@ private fun ConversationDetailScreen(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
