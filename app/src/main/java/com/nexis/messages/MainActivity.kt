@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -101,6 +103,7 @@ private fun ConversationsScreen(
     onNewMessage: () -> Unit
 ) {
     val tabs = listOf("all", "unread", "unknown")
+    val tabWidths = remember { mutableStateListOf(0, 0, 0) }
     val pagerState = rememberPagerState(
         initialPage = selectedTab,
         pageCount = { tabs.size }
@@ -227,30 +230,38 @@ private fun ConversationsScreen(
                     .height(88.dp)
                     .clipToBounds()
             ) {
-                val titleOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                val page = pagerState.currentPage
+                val gapPx = 18.dp.toPx()
+                val precedingWidth = (0 until page).sumOf { tabWidths[it] }
+                val currentWidth = tabWidths[page.coerceIn(tabWidths.indices)]
+                val targetOffset = precedingWidth + page * gapPx +
+                    pagerState.currentPageOffsetFraction * (currentWidth + gapPx)
                 Row(
                     modifier = Modifier
+                        .padding(start = 24.dp)
                         .wrapContentWidth(unbounded = true)
                         .graphicsLayer {
-                            // Move the measured, full-width pivot strip more slowly than the pages.
-                            translationX = -titleOffset * 160.dp.toPx()
+                            // Align the active label with its page using measured label widths.
+                            translationX = -targetOffset
                         },
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEachIndexed { index, label ->
                         Text(
                             text = label,
-                            fontSize = 72.sp,
-                            lineHeight = 78.sp,
+                            fontSize = 66.sp,
+                            lineHeight = 72.sp,
                             letterSpacing = (-2).sp,
                             fontWeight = FontWeight.Light,
                             color = MaterialTheme.colorScheme.onBackground.copy(
                                 alpha = if (pagerState.currentPage == index) 1f else 0.55f
                             ),
-                            modifier = Modifier.clickable {
-                                scope.launch { pagerState.animateScrollToPage(index) }
-                            }
+                            modifier = Modifier
+                                .onSizeChanged { tabWidths[index] = it.width }
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(index) }
+                                }
                         )
                     }
                 }
