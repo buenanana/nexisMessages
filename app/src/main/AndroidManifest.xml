@@ -50,8 +50,13 @@
         </receiver>
 
         <receiver
-            android:name=".MmsDownloadStatusReceiver"
-            android:exported="false" />
+            android:name=".NexisMmsReceivedReceiver"
+            android:exported="false"
+            android:taskAffinity="com.klinker.android.messaging.MMS_RECEIVED">
+            <intent-filter>
+                <action android:name="com.klinker.android.messaging.MMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Placeholder: system-requested replies will be implemented separately. -->
         <service
