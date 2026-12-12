@@ -1073,8 +1073,55 @@ private data class ConversationMessage(
     val isRead: Boolean,
     val timestamp: Long,
     val imageUris: List<Uri> = emptyList(),
-    val mmsStatusText: String? = null
+    val mmsStatusText: String? = null,
+    val senderLabel: String? = null
 )
+
+private fun resolveContactName(context: Context, phoneNumber: String): String {
+    if (phoneNumber.isBlank() ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED
+    ) return phoneNumber
+
+    return runCatching {
+        val lookupUri = Uri.withAppendedPath(
+            ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+            Uri.encode(phoneNumber)
+        )
+        context.contentResolver.query(
+            lookupUri,
+            arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+        }
+    }.getOrNull() ?: phoneNumber
+}
+
+private fun loadMmsSenderAddress(context: Context, mmsId: Long): String {
+    return runCatching {
+        context.contentResolver.query(
+            Uri.parse("content://mms/$mmsId/addr"),
+            arrayOf("address", "type"),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            val addressCol = cursor.getColumnIndex("address")
+            val typeCol = cursor.getColumnIndex("type")
+            if (addressCol < 0 || typeCol < 0) return@use ""
+            var sender = ""
+            while (cursor.moveToNext()) {
+                if (cursor.getInt(typeCol) == 137) {
+                    sender = cursor.getString(addressCol).orEmpty()
+                    break
+                }
+            }
+            sender
+        }.orEmpty()
+    }.getOrDefault("")
+}
 
 private suspend fun loadSmsMessages(
     context: android.content.Context,
@@ -1084,7 +1131,7 @@ private suspend fun loadSmsMessages(
     val messages = mutableListOf<ConversationMessage>()
     val smsProjection = arrayOf(
         Telephony.Sms._ID, Telephony.Sms.BODY, Telephony.Sms.DATE,
-        Telephony.Sms.TYPE, Telephony.Sms.READ
+        Telephony.Sms.TYPE, Telephony.Sms.READ, Telephony.Sms.ADDRESS
     )
     context.contentResolver.query(
         Telephony.Sms.CONTENT_URI, smsProjection,
@@ -1096,10 +1143,12 @@ private suspend fun loadSmsMessages(
         val dateCol = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
         val typeCol = cursor.getColumnIndexOrThrow(Telephony.Sms.TYPE)
         val readCol = cursor.getColumnIndexOrThrow(Telephony.Sms.READ)
+        val addressCol = cursor.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
         while (cursor.moveToNext()) {
             val timestamp = cursor.getLong(dateCol)
             val type = cursor.getInt(typeCol)
             val sentByMe = type != Telephony.Sms.MESSAGE_TYPE_INBOX
+            val senderAddress = cursor.getString(addressCol).orEmpty()
             messages.add(
                 ConversationMessage(
                     id = cursor.getLong(idCol),
@@ -1114,7 +1163,10 @@ private suspend fun loadSmsMessages(
                             android.text.format.DateUtils.FORMAT_SHOW_YEAR
                     ),
                     isRead = cursor.getInt(readCol) != 0,
-                    timestamp = timestamp
+                    timestamp = timestamp,
+                    senderLabel = if (!sentByMe && senderAddress.isNotBlank()) {
+                        resolveContactName(context, senderAddress)
+                    } else null
                 )
             )
         }
@@ -1139,6 +1191,7 @@ private suspend fun loadSmsMessages(
             val timestamp = cursor.getLong(dateCol) * 1000L
             val sentByMe = cursor.getInt(boxCol) != 1
             val subject = if (subjectCol >= 0) cursor.getString(subjectCol).orEmpty() else ""
+            val senderAddress = if (!sentByMe) loadMmsSenderAddress(context, mmsId) else ""
             val imageUris = mutableListOf<Uri>()
             var textPart: String? = null
             val partsUri = Uri.parse("content://mms/part")
@@ -1178,7 +1231,10 @@ private suspend fun loadSmsMessages(
                     timestamp = timestamp,
                     imageUris = imageUris,
                     mmsStatusText = context.getSharedPreferences("mms_diagnostics", Context.MODE_PRIVATE)
-                        .getString("${mmsId}_summary", null)
+                        .getString("${mmsId}_summary", null),
+                    senderLabel = if (senderAddress.isNotBlank()) {
+                        resolveContactName(context, senderAddress)
+                    } else null
                 )
             )
         }
@@ -1245,6 +1301,16 @@ private fun ConversationDetailScreen(
             }
         } else if (!granted) {
             dialogMessage = "SMS sending permission is needed to send messages."
+        }
+    }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        refreshToken++
+    }
+    LaunchedEffect(conversation.threadId) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
         }
     }
     val messages = remember(conversation.threadId) { mutableStateListOf<ConversationMessage>() }
@@ -1508,6 +1574,17 @@ private fun ConversationDetailScreen(
                             },
                         horizontalAlignment = if (message.sentByMe) Alignment.End else Alignment.Start
                     ) {
+                        if (!message.sentByMe && !message.senderLabel.isNullOrBlank()) {
+                            Text(
+                                text = message.senderLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier
+                                    .fillMaxWidth(0.84f)
+                                    .padding(start = 14.dp, bottom = 5.dp)
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.84f)
