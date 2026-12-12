@@ -1001,6 +1001,7 @@ private data class ConversationMessage(
     val time: String,
     val dateLabel: String,
     val isRead: Boolean,
+    val timestamp: Long,
     val imageUri: Uri? = null
 )
 
@@ -1041,7 +1042,8 @@ private suspend fun loadSmsMessages(
                         android.text.format.DateUtils.FORMAT_SHOW_DATE or
                             android.text.format.DateUtils.FORMAT_SHOW_YEAR
                     ),
-                    isRead = cursor.getInt(readCol) != 0
+                    isRead = cursor.getInt(readCol) != 0,
+                    timestamp = timestamp
                 )
             )
         }
@@ -1102,23 +1104,13 @@ private suspend fun loadSmsMessages(
                             android.text.format.DateUtils.FORMAT_SHOW_YEAR
                     ),
                     isRead = cursor.getInt(readCol) != 0,
+                    timestamp = timestamp,
                     imageUri = imageUri
                 )
             )
         }
     }
-    messages.sortedBy { message ->
-        // IDs do not encode dates; the list is re-sorted below through the
-        // date metadata held by the provider on the next combined query.
-        message.time
-    }.let { combined ->
-        // Keep provider ordering deterministic while interleaving both formats.
-        val smsById = combined.filter { it.imageUri == null && it.id > 0 }
-        val mmsById = combined.filter { it.id < 0 }
-        (smsById + mmsById).sortedWith(
-            compareBy<ConversationMessage> { it.dateLabel }.thenBy { it.time }
-        )
-    }
+    messages.sortedBy { it.timestamp }
 }
 
 @Composable
@@ -1175,6 +1167,7 @@ private fun ConversationDetailScreen(
             }
         }
         context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+        context.contentResolver.registerContentObserver(Telephony.Mms.CONTENT_URI, true, observer)
         onDispose {
             context.unregisterReceiver(receiver)
             context.contentResolver.unregisterContentObserver(observer)
