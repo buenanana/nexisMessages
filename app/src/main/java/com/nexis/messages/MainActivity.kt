@@ -494,7 +494,7 @@ private fun ConversationsScreen(
         AlertDialog(
             onDismissRequest = { selectedMenuItem = null },
             shape = RectangleShape,
-            containerColor = if (isSystemInDarkTheme()) Color.Black else Color.White,
+            containerColor = if (isSystemInDarkTheme()) Color(0xFF202020) else Color(0xFFE0E0E0),
             titleContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
             textContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
             title = { Text(text = item, fontWeight = FontWeight.Light) },
@@ -502,7 +502,11 @@ private fun ConversationsScreen(
                 Text("This section will be implemented as nexis Messages gains its messaging features.")
             },
             confirmButton = {
-                TextButton(onClick = { selectedMenuItem = null }) {
+                TextButton(
+                    onClick = { selectedMenuItem = null },
+                    modifier = Modifier.border(1.dp, if (isSystemInDarkTheme()) Color.White else Color.Black, RectangleShape),
+                    colors = ButtonDefaults.textButtonColors(contentColor = if (isSystemInDarkTheme()) Color.White else Color.Black)
+                ) {
                     Text("OK")
                 }
             }
@@ -1663,7 +1667,7 @@ private fun ConversationDetailScreen(
                                         },
                                         fontSize = 12.sp,
                                         lineHeight = 16.sp,
-                                        color = Color.White.copy(alpha = 0.78f)
+                                        color = Color(0xFF808080)
                                     )
                                 }
                                 Text(
@@ -1796,18 +1800,26 @@ private fun ConversationDetailScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { diagnosticDialogText = null }) { Text("CLOSE") }
+                TextButton(
+                    onClick = { diagnosticDialogText = null },
+                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RectangleShape),
+                    colors = ButtonDefaults.textButtonColors(contentColor = if (darkMode) Color.White else Color.Black)
+                ) { Text("CLOSE") }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("MMS diagnostic report", diagnosticDialogText.orEmpty()))
-                    diagnosticDialogText = null
-                    dialogMessage = "MMS diagnostic report copied to clipboard."
-                }) { Text("COPY REPORT") }
+                TextButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("MMS diagnostic report", diagnosticDialogText.orEmpty()))
+                        diagnosticDialogText = null
+                        dialogMessage = "MMS diagnostic report copied to clipboard."
+                    },
+                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RectangleShape),
+                    colors = ButtonDefaults.textButtonColors(contentColor = if (darkMode) Color.White else Color.Black)
+                ) { Text("COPY REPORT") }
             },
             shape = RectangleShape,
-            containerColor = if (darkMode) Color.Black else Color.White,
+            containerColor = if (darkMode) Color(0xFF202020) else Color(0xFFE0E0E0),
             textContentColor = if (darkMode) Color.White else Color.Black,
             titleContentColor = if (darkMode) Color.White else Color.Black
         )
@@ -1816,11 +1828,15 @@ private fun ConversationDetailScreen(
         AlertDialog(
             onDismissRequest = { dialogMessage = null },
             confirmButton = {
-                TextButton(onClick = { dialogMessage = null }) { Text(text = "OK") }
+                TextButton(
+                    onClick = { dialogMessage = null },
+                    modifier = Modifier.border(1.dp, if (darkMode) Color.White else Color.Black, RectangleShape),
+                    colors = ButtonDefaults.textButtonColors(contentColor = if (darkMode) Color.White else Color.Black)
+                ) { Text(text = "OK") }
             },
             text = { Text(text = dialogMessage ?: "") },
             shape = RectangleShape,
-            containerColor = if (darkMode) Color.Black else Color.White,
+            containerColor = if (darkMode) Color(0xFF202020) else Color(0xFFE0E0E0),
             textContentColor = if (darkMode) Color.White else Color.Black,
             titleContentColor = if (darkMode) Color.White else Color.Black
         )
@@ -2047,13 +2063,17 @@ private fun NewMessageScreen(
         AlertDialog(
             onDismissRequest = { dialogMessage = null },
             confirmButton = {
-                TextButton(onClick = { dialogMessage = null }) {
+                TextButton(
+                    onClick = { dialogMessage = null },
+                    modifier = Modifier.border(1.dp, if (isSystemInDarkTheme()) Color.White else Color.Black, RectangleShape),
+                    colors = ButtonDefaults.textButtonColors(contentColor = if (isSystemInDarkTheme()) Color.White else Color.Black)
+                ) {
                     Text("OK")
                 }
             },
             text = { Text(dialogMessage.orEmpty()) },
             shape = RectangleShape,
-            containerColor = if (isSystemInDarkTheme()) Color.Black else Color.White,
+            containerColor = if (isSystemInDarkTheme()) Color(0xFF202020) else Color(0xFFE0E0E0),
             textContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black,
             titleContentColor = if (isSystemInDarkTheme()) Color.White else Color.Black
         )
