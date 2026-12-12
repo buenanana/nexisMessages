@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -231,7 +232,8 @@ private fun ConversationsScreen(
                     .clipToBounds()
             ) {
                 val page = pagerState.currentPage
-                val gapPx = 18.dp.toPx()
+                val density = LocalDensity.current
+                val gapPx = with(density) { 18.dp.toPx() }
                 val precedingWidth = (0 until page).sumOf { tabWidths[it] }
                 val currentWidth = tabWidths[page.coerceIn(tabWidths.indices)]
                 val targetOffset = precedingWidth + page * gapPx +
