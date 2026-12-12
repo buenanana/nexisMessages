@@ -1650,7 +1650,7 @@ private fun ConversationDetailScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         fontSize = 16.sp,
                                         lineHeight = 23.sp,
-                                        color = Color.White
+                                        color = if (message.sentByMe) Color.White else screenTextColor
                                     )
                                 }
                                 message.mmsStatusText?.let { status ->
@@ -1669,7 +1669,7 @@ private fun ConversationDetailScreen(
                                 Text(
                                     text = if (message.sentByMe) "${message.time}  ✓✓" else message.time,
                                     fontSize = 11.sp,
-                                    color = Color.White.copy(alpha = 0.66f),
+                                    color = screenTextColor.copy(alpha = 0.66f),
                                     modifier = Modifier.padding(top = 5.dp)
                                 )
                             }
@@ -1819,9 +1819,10 @@ private fun ConversationDetailScreen(
                 TextButton(onClick = { dialogMessage = null }) { Text(text = "OK") }
             },
             text = { Text(text = dialogMessage ?: "") },
-            containerColor = Color(0xFF303030),
-            textContentColor = Color.White,
-            titleContentColor = Color.White
+            shape = RectangleShape,
+            containerColor = if (darkMode) Color.Black else Color.White,
+            textContentColor = if (darkMode) Color.White else Color.Black,
+            titleContentColor = if (darkMode) Color.White else Color.Black
         )
     }
 }
