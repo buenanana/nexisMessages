@@ -1,1 +1,0 @@
-# nexis Messages ProGuard rules.

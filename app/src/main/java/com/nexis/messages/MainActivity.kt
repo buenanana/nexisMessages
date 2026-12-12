@@ -82,6 +82,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -942,6 +943,10 @@ private fun ConversationDetailScreen(
         }
     }
     val messages = remember(conversation.threadId) { mutableStateListOf<ConversationMessage>() }
+    val scrollState = rememberScrollState()
+    val scrollScope = rememberCoroutineScope()
+    var hasLoadedMessages by remember(conversation.threadId) { mutableStateOf(false) }
+    var newUnreadCount by remember(conversation.threadId) { mutableIntStateOf(0) }
     var refreshToken by remember(conversation.threadId) { mutableIntStateOf(0) }
     DisposableEffect(context, conversation.threadId) {
         val receiver = object : BroadcastReceiver() {
@@ -968,6 +973,11 @@ private fun ConversationDetailScreen(
     }
     LaunchedEffect(conversation.threadId, refreshToken) {
         val latestMessages = loadSmsMessages(context, conversation.threadId)
+        val isInitialLoad = !hasLoadedMessages
+        val wasAtBottom = scrollState.maxValue - scrollState.value <= 64
+        val existingIds = messages.mapTo(mutableSetOf()) { it.id }
+        val newMessages = latestMessages.filter { it.id !in existingIds }
+
         latestMessages.forEach { latest ->
             val existingIndex = messages.indexOfFirst { it.id == latest.id }
             if (existingIndex < 0) {
@@ -975,6 +985,27 @@ private fun ConversationDetailScreen(
             } else if (messages[existingIndex] != latest) {
                 messages[existingIndex] = latest
             }
+        }
+
+        if (isInitialLoad) {
+            hasLoadedMessages = true
+            withFrameNanos { }
+            scrollState.scrollTo(scrollState.maxValue)
+        } else if (newMessages.isNotEmpty()) {
+            val hasOutgoingMessage = newMessages.any { it.sentByMe }
+            if (wasAtBottom || hasOutgoingMessage) {
+                newUnreadCount = 0
+                withFrameNanos { }
+                scrollState.animateScrollTo(scrollState.maxValue)
+            } else {
+                newUnreadCount += newMessages.count { !it.sentByMe }
+            }
+        }
+    }
+
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.value to scrollState.maxValue }.collect { (value, maximum) ->
+            if (maximum - value <= 64) newUnreadCount = 0
         }
     }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -1116,17 +1147,21 @@ private fun ConversationDetailScreen(
                 )
             }
 
-            Column(
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                var previousDateLabel: String? = null
-                messages.forEach { message ->
-                    key(message.id) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    var previousDateLabel: String? = null
+                    messages.forEach { message ->
+                        key(message.id) {
                     if (message.dateLabel != previousDateLabel) {
                         Text(
                             text = message.dateLabel.uppercase(),
@@ -1175,6 +1210,28 @@ private fun ConversationDetailScreen(
                             }
                         }
                     }
+                        }
+                    }
+                }
+
+                if (newUnreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp)
+                            .background(Color(0xFF159ED5), CircleShape)
+                            .clickable {
+                                newUnreadCount = 0
+                                scrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                            }
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                    ) {
+                        Text(
+                            text = "↓ $newUnreadCount new messages",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
