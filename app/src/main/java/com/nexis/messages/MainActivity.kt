@@ -224,33 +224,33 @@ private fun ConversationsScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp)
+                    .height(76.dp)
                     .clipToBounds()
             ) {
                 val titleOffset = pagerState.currentPage + pagerState.currentPageOffsetFraction
                 Row(
                     modifier = Modifier
-                        .width(690.dp)
+                        .width(540.dp)
                         .graphicsLayer {
                             // The pivot title travels more slowly than the page content.
-                            translationX = -titleOffset * 230.dp.toPx()
+                            translationX = -titleOffset * 180.dp.toPx()
                         }
                 ) {
                     tabs.forEachIndexed { index, label ->
                         Box(
                             modifier = Modifier
-                                .width(230.dp)
-                                .height(62.dp)
+                                .width(180.dp)
+                                .height(72.dp)
                                 .clickable {
                                     scope.launch { pagerState.animateScrollToPage(index) }
                                 }
-                                .padding(start = 24.dp),
+                                .padding(start = 0.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 42.sp,
-                                lineHeight = 48.sp,
+                                fontSize = 50.sp,
+                                lineHeight = 56.sp,
                                 letterSpacing = (-1.5).sp,
                                 fontWeight = FontWeight.Light,
                                 color = MaterialTheme.colorScheme.onBackground.copy(
