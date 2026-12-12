@@ -22,6 +22,8 @@ import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -32,6 +34,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +65,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
@@ -80,6 +85,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -1123,6 +1129,15 @@ private fun ConversationDetailScreen(
     var lastSentBody by remember { mutableStateOf<String?>(null) }
     var lastSentAt by remember { mutableStateOf(0L) }
     var dialogMessage by remember { mutableStateOf<String?>(null) }
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var imageScale by remember { mutableFloatStateOf(1f) }
+    var imageOffsetX by remember { mutableFloatStateOf(0f) }
+    var imageOffsetY by remember { mutableFloatStateOf(0f) }
+    val imageTransformState = androidx.compose.foundation.gestures.rememberTransformableState { zoomChange, panChange, _ ->
+        imageScale = (imageScale * zoomChange).coerceIn(1f, 5f)
+        imageOffsetX += panChange.x
+        imageOffsetY += panChange.y
+    }
     var draft by remember { mutableStateOf("") }
     val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -1436,11 +1451,17 @@ private fun ConversationDetailScreen(
                                     if (bitmap != null) {
                                         Image(
                                             bitmap = bitmap,
-                                            contentDescription = "Received picture",
+                                            contentDescription = "Open full image",
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .height(220.dp)
-                                                .padding(bottom = 6.dp),
+                                                .padding(bottom = 6.dp)
+                                                .clickable {
+                                                    imageScale = 1f
+                                                    imageOffsetX = 0f
+                                                    imageOffsetY = 0f
+                                                    selectedImageUri = imageUri
+                                                },
                                             contentScale = ContentScale.Crop
                                         )
                                     }
@@ -1511,6 +1532,60 @@ private fun ConversationDetailScreen(
                         textStyle = TextStyle(color = Color(0xFF202020), fontSize = 16.sp, lineHeight = 22.sp),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF202020)),
                         maxLines = 4
+                    )
+                }
+            }
+        }
+    }
+
+    if (selectedImageUri != null) {
+        Dialog(
+            onDismissRequest = { selectedImageUri = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .clickable { selectedImageUri = null }
+            ) {
+                val fullImage = remember(selectedImageUri) {
+                    runCatching {
+                        context.contentResolver.openInputStream(selectedImageUri!!)?.use {
+                            BitmapFactory.decodeStream(it)?.asImageBitmap()
+                        }
+                    }.getOrNull()
+                }
+                if (fullImage != null) {
+                    Image(
+                        bitmap = fullImage,
+                        contentDescription = "Full-size received picture",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer(
+                                scaleX = imageScale,
+                                scaleY = imageScale,
+                                translationX = imageOffsetX,
+                                translationY = imageOffsetY
+                            )
+                            .transformable(imageTransformState)
+                    )
+                }
+                IconButton(
+                    onClick = { selectedImageUri = null },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .background(Color(0x66000000), CircleShape)
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close image viewer",
+                        tint = Color.White
                     )
                 }
             }
