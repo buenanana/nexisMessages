@@ -760,21 +760,22 @@ private fun sendSmsMessage(context: Context, address: String, body: String): Boo
             put(Telephony.Sms.READ, 1)
             put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
         }
-        messageUri = context.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values)
+        val insertedUri = context.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values)
             ?: return false
+        messageUri = insertedUri
 
         val parts = SmsManager.getDefault().divideMessage(body)
         val sentIntents = ArrayList<PendingIntent>()
         parts.indices.forEach { index ->
             val callback = Intent(context, SmsSendStatusReceiver::class.java).apply {
                 action = ACTION_SMS_SEND_RESULT
-                data = Uri.parse("nexis-sms://send-result/${messageUri.lastPathSegment}/$index")
-                putExtra("message_uri", messageUri.toString())
+                data = Uri.parse("nexis-sms://send-result/${insertedUri.lastPathSegment}/$index")
+                putExtra("message_uri", insertedUri.toString())
             }
             sentIntents.add(
                 PendingIntent.getBroadcast(
                     context,
-                    messageUri.hashCode() + index,
+                    insertedUri.hashCode() + index,
                     callback,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
