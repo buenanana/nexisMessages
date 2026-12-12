@@ -2,7 +2,17 @@ package com.nexis.messages
 
 import android.os.Bundle
 import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.telephony.SmsManager
+import android.telephony.SmsMessage
 import android.provider.Telephony
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -179,6 +190,21 @@ private fun MessagesApp() {
     }
     LaunchedEffect(hasSmsPermission) {
         if (hasSmsPermission) smsConversations = loadSmsConversations(context)
+    }
+    DisposableEffect(context, hasSmsPermission) {
+        if (!hasSmsPermission) return@DisposableEffect onDispose { }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                smsConversations = loadSmsConversations(context)
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(ACTION_SMS_DATABASE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { context.unregisterReceiver(receiver) }
     }
     var showCompose by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -717,6 +743,105 @@ private fun EmptyConversationsPage(
     }
 }
 
+
+private const val ACTION_SMS_DATABASE_CHANGED = "com.nexis.messages.SMS_DATABASE_CHANGED"
+private const val ACTION_SMS_SEND_RESULT = "com.nexis.messages.SMS_SEND_RESULT"
+
+private fun sendSmsMessage(context: Context, address: String, body: String): Boolean {
+    if (address.isBlank() || body.isBlank()) return false
+    var messageUri: Uri? = null
+    return try {
+        val threadId = Telephony.Sms.getOrCreateThreadId(context, address)
+        val values = ContentValues().apply {
+            put(Telephony.Sms.THREAD_ID, threadId)
+            put(Telephony.Sms.ADDRESS, address)
+            put(Telephony.Sms.BODY, body)
+            put(Telephony.Sms.DATE, System.currentTimeMillis())
+            put(Telephony.Sms.READ, 1)
+            put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_OUTBOX)
+        }
+        messageUri = context.contentResolver.insert(Telephony.Sms.Outbox.CONTENT_URI, values)
+            ?: return false
+
+        val parts = SmsManager.getDefault().divideMessage(body)
+        val sentIntents = ArrayList<PendingIntent>()
+        parts.indices.forEach { index ->
+            val callback = Intent(context, SmsSendStatusReceiver::class.java).apply {
+                action = ACTION_SMS_SEND_RESULT
+                data = Uri.parse("nexis-sms://send-result/${messageUri.lastPathSegment}/$index")
+                putExtra("message_uri", messageUri.toString())
+            }
+            sentIntents.add(
+                PendingIntent.getBroadcast(
+                    context,
+                    messageUri.hashCode() + index,
+                    callback,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+        }
+        val smsManager = SmsManager.getDefault()
+        if (parts.size > 1) {
+            smsManager.sendMultipartTextMessage(address, null, parts, sentIntents, null)
+        } else {
+            smsManager.sendTextMessage(address, null, body, sentIntents.firstOrNull(), null)
+        }
+        context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
+        true
+    } catch (_: Exception) {
+        messageUri?.let { uri ->
+            val failed = ContentValues().apply {
+                put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_FAILED)
+            }
+            runCatching { context.contentResolver.update(uri, failed, null, null) }
+        }
+        context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
+        false
+    }
+}
+
+class SmsDeliverReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Telephony.Sms.Intents.SMS_DELIVER_ACTION) return
+        val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        if (messages.isNullOrEmpty()) return
+        val address = messages.firstOrNull()?.originatingAddress.orEmpty()
+        if (address.isBlank()) return
+        val body = messages.joinToString(separator = "") { it.messageBody.orEmpty() }
+        val timestamp = messages.minOfOrNull { it.timestampMillis } ?: System.currentTimeMillis()
+        val values = ContentValues().apply {
+            put(Telephony.Sms.ADDRESS, address)
+            put(Telephony.Sms.BODY, body)
+            put(Telephony.Sms.DATE, timestamp)
+            put(Telephony.Sms.READ, 0)
+            put(Telephony.Sms.SEEN, 0)
+            put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_INBOX)
+        }
+        runCatching {
+            context.contentResolver.insert(Telephony.Sms.Inbox.CONTENT_URI, values)
+        }.onSuccess {
+            context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
+        }
+    }
+}
+
+class SmsSendStatusReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_SMS_SEND_RESULT) return
+        val uri = intent.getStringExtra("message_uri")?.let(Uri::parse) ?: return
+        val sent = resultCode == Activity.RESULT_OK
+        val values = ContentValues().apply {
+            put(
+                Telephony.Sms.TYPE,
+                if (sent) Telephony.Sms.MESSAGE_TYPE_SENT else Telephony.Sms.MESSAGE_TYPE_FAILED
+            )
+            if (sent) put(Telephony.Sms.STATUS, 0)
+        }
+        runCatching { context.contentResolver.update(uri, values, null, null) }
+        context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
+    }
+}
+
 private data class ConversationMessage(
     val text: String,
     val sentByMe: Boolean,
@@ -781,7 +906,22 @@ private fun ConversationDetailScreen(
 ) {
     val context = LocalContext.current
     val messages = remember(conversation.threadId) { mutableStateListOf<ConversationMessage>() }
-    LaunchedEffect(conversation.threadId) {
+    var refreshToken by remember(conversation.threadId) { mutableIntStateOf(0) }
+    DisposableEffect(context, conversation.threadId) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                refreshToken++
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(ACTION_SMS_DATABASE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    LaunchedEffect(conversation.threadId, refreshToken) {
         messages.clear()
         messages.addAll(loadSmsMessages(context, conversation.threadId))
     }
@@ -860,20 +1000,11 @@ private fun ConversationDetailScreen(
                         onClick = {
                             val message = draft.trim()
                             if (message.isNotEmpty()) {
-                                messages.add(
-                                    ConversationMessage(
-                                        text = message,
-                                        sentByMe = true,
-                                        time = "Now",
-                                        dateLabel = android.text.format.DateUtils.formatDateTime(
-                                            context,
-                                            System.currentTimeMillis(),
-                                            android.text.format.DateUtils.FORMAT_SHOW_DATE or
-                                                android.text.format.DateUtils.FORMAT_SHOW_YEAR
-                                        )
-                                    )
-                                )
-                                draft = ""
+                                if (sendSmsMessage(context, conversation.address, message)) {
+                                    draft = ""
+                                } else {
+                                    dialogMessage = "The message couldn't be sent. Check the phone number, mobile service, and SMS permissions, then try again."
+                                }
                             }
                         }
                     )
