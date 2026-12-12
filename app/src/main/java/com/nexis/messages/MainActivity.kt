@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -65,9 +65,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -76,6 +78,68 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import com.nexis.messages.ui.theme.NexisMessagesTheme
 import kotlinx.coroutines.launch
+
+
+@Composable
+private fun Icon(
+    imageVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier.size(24.dp),
+    tint: Color = Color.Unspecified
+) {
+    val useWhiteAsset = if (tint == Color.Unspecified) {
+        isSystemInDarkTheme()
+    } else {
+        tint.red > 0.5f
+    }
+    if (imageVector == Icons.Default.MoreHoriz) {
+        val dotColor = if (tint == Color.Unspecified) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            tint
+        }
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(3) {
+                Box(
+                    modifier = Modifier
+                        .size(3.dp)
+                        .background(dotColor, CircleShape)
+                )
+            }
+        }
+    } else {
+        val resourceId = when {
+            imageVector == Icons.Default.Add ->
+                if (useWhiteAsset) R.drawable.wp_add_dark else R.drawable.wp_add_light
+            imageVector == Icons.Default.Search ->
+                if (useWhiteAsset) R.drawable.wp_search_dark else R.drawable.wp_search_light
+            imageVector == Icons.Default.CheckBox ->
+                if (useWhiteAsset) R.drawable.wp_check_dark else R.drawable.wp_check_light
+            imageVector == Icons.Default.ChatBubbleOutline ->
+                if (useWhiteAsset) R.drawable.wp_message_dark else R.drawable.wp_message_light
+            imageVector == Icons.Default.Send ->
+                if (useWhiteAsset) R.drawable.wp_send_dark else R.drawable.wp_send_light
+            imageVector == Icons.Default.AttachFile ->
+                if (useWhiteAsset) R.drawable.wp_paperclip_dark else R.drawable.wp_paperclip_light
+            imageVector == Icons.Default.Mic ->
+                if (useWhiteAsset) R.drawable.wp_microphone_dark else R.drawable.wp_microphone_light
+            imageVector == Icons.Default.Image ->
+                if (useWhiteAsset) R.drawable.wp_image_dark else R.drawable.wp_image_light
+            imageVector == Icons.Default.ArrowBack ->
+                if (useWhiteAsset) R.drawable.wp_back_dark else R.drawable.wp_back_light
+            else -> R.drawable.wp_message_light
+        }
+        Image(
+            painter = painterResource(resourceId),
+            contentDescription = contentDescription,
+            modifier = modifier.alpha(if (tint == Color.Unspecified) 1f else tint.alpha)
+        )
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
