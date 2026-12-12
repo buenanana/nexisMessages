@@ -1002,7 +1002,7 @@ private data class ConversationMessage(
     val dateLabel: String,
     val isRead: Boolean,
     val timestamp: Long,
-    val imageUri: Uri? = null
+    val imageUris: List<Uri> = emptyList()
 )
 
 private suspend fun loadSmsMessages(
@@ -1068,7 +1068,7 @@ private suspend fun loadSmsMessages(
             val timestamp = cursor.getLong(dateCol) * 1000L
             val sentByMe = cursor.getInt(boxCol) != 1
             val subject = if (subjectCol >= 0) cursor.getString(subjectCol).orEmpty() else ""
-            var imageUri: Uri? = null
+            val imageUris = mutableListOf<Uri>()
             var textPart: String? = null
             val partsUri = Uri.parse("content://mms/part")
             context.contentResolver.query(
@@ -1080,8 +1080,8 @@ private suspend fun loadSmsMessages(
                 val textCol = parts.getColumnIndex("text")
                 while (parts.moveToNext()) {
                     val contentType = parts.getString(typeCol).orEmpty()
-                    if (contentType.startsWith("image/") && imageUri == null) {
-                        imageUri = Uri.parse("content://mms/part/" + parts.getLong(partIdCol))
+                    if (contentType.startsWith("image/")) {
+                        imageUris.add(Uri.parse("content://mms/part/" + parts.getLong(partIdCol)))
                     } else if (contentType == "text/plain" && textCol >= 0 && textPart == null) {
                         textPart = parts.getString(textCol)
                     }
@@ -1089,7 +1089,7 @@ private suspend fun loadSmsMessages(
             }
             val body = textPart?.takeIf { it.isNotBlank() }
                 ?: subject.takeIf { it.isNotBlank() }
-                ?: if (imageUri != null) "Photo message" else "Multimedia message"
+                ?: if (imageUris.isNotEmpty()) "Photo message" else "Multimedia message"
             messages.add(
                 ConversationMessage(
                     id = -mmsId,
@@ -1105,7 +1105,7 @@ private suspend fun loadSmsMessages(
                     ),
                     isRead = cursor.getInt(readCol) != 0,
                     timestamp = timestamp,
-                    imageUri = imageUri
+                    imageUris = imageUris
                 )
             )
         }
@@ -1425,10 +1425,10 @@ private fun ConversationDetailScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.End
                             ) {
-                                if (message.imageUri != null) {
-                                    val bitmap = remember(message.imageUri) {
+                                message.imageUris.forEach { imageUri ->
+                                    val bitmap = remember(imageUri) {
                                         runCatching {
-                                            context.contentResolver.openInputStream(message.imageUri)?.use {
+                                            context.contentResolver.openInputStream(imageUri)?.use {
                                                 BitmapFactory.decodeStream(it)?.asImageBitmap()
                                             }
                                         }.getOrNull()
@@ -1437,7 +1437,10 @@ private fun ConversationDetailScreen(
                                         Image(
                                             bitmap = bitmap,
                                             contentDescription = "Received picture",
-                                            modifier = Modifier.fillMaxWidth().height(220.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(220.dp)
+                                                .padding(bottom = 6.dp),
                                             contentScale = ContentScale.Crop
                                         )
                                     }
