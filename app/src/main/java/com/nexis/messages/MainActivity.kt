@@ -7,6 +7,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,12 +99,13 @@ private fun ConversationsScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var selectedMenuItem by remember { mutableStateOf<String?>(null) }
 
-    val appBarColor = if (MaterialTheme.colorScheme.background luminance() < 0.5f) {
+    val darkTheme = isSystemInDarkTheme()
+    val appBarColor = if (darkTheme) {
         Color(0xFF303030)
     } else {
         Color(0xFFE3E3E3)
     }
-    val appBarContent = if (MaterialTheme.colorScheme.background luminance() < 0.5f) {
+    val appBarContent = if (darkTheme) {
         Color.White
     } else {
         Color(0xFF202020)
@@ -402,9 +404,3 @@ private fun NewMessageScreen(onBack: () -> Unit) {
     }
 }
 
-private fun Color.luminance(): Float {
-    val red = if (this.red <= 0.04045f) this.red / 12.92f else ((this.red + 0.055f) / 1.055f).toDouble().let { Math.pow(it, 2.4).toFloat() }
-    val green = if (this.green <= 0.04045f) this.green / 12.92f else ((this.green + 0.055f) / 1.055f).toDouble().let { Math.pow(it, 2.4).toFloat() }
-    val blue = if (this.blue <= 0.04045f) this.blue / 12.92f else ((this.blue + 0.055f) / 1.055f).toDouble().let { Math.pow(it, 2.4).toFloat() }
-    return 0.2126f * red + 0.7152f * green + 0.0722f * blue
-}
