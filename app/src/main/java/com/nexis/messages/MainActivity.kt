@@ -19,6 +19,9 @@ import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.provider.Telephony
 import android.provider.ContactsContract
+import com.klinker.android.send_message.Message as MmsMessage
+import com.klinker.android.send_message.Settings as MmsSettings
+import com.klinker.android.send_message.Transaction as MmsTransaction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -904,6 +907,58 @@ private fun EmptyConversationsPage(
 private const val ACTION_SMS_DATABASE_CHANGED = "com.nexis.messages.SMS_DATABASE_CHANGED"
 private const val ACTION_SMS_SEND_RESULT = "com.nexis.messages.SMS_SEND_RESULT"
 
+private fun sendMmsImageMessage(
+    context: Context,
+    address: String,
+    threadId: Long,
+    imageUri: Uri,
+    caption: String
+): Boolean {
+    if (address.isBlank()) return false
+
+    return try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(imageUri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        } ?: return false
+
+        var sampleSize = 1
+        val largestDimension = maxOf(bounds.outWidth, bounds.outHeight)
+        while (largestDimension / sampleSize > 1600) {
+            sampleSize *= 2
+        }
+
+        val bitmap = context.contentResolver.openInputStream(imageUri)?.use { stream ->
+            BitmapFactory.decodeStream(
+                stream,
+                null,
+                BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                }
+            )
+        } ?: return false
+
+        val settings = MmsSettings().apply {
+            setUseSystemSending(true)
+        }
+        val message = MmsMessage(caption, address).apply {
+            setImage(bitmap)
+        }
+        val transaction = MmsTransaction(context, settings).apply {
+            setExplicitBroadcastForSentMms(Intent(context, NexisMmsSentReceiver::class.java))
+        }
+        transaction.sendNewMessage(message, threadId)
+        bitmap.recycle()
+        context.sendBroadcast(
+            Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName)
+        )
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
 private fun sendSmsMessage(context: Context, address: String, body: String): Boolean {
     if (address.isBlank() || body.isBlank()) return false
     var messageUri: Uri? = null
@@ -1139,6 +1194,29 @@ private fun ConversationDetailScreen(
         imageOffsetY += panChange.y
     }
     var draft by remember { mutableStateOf("") }
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { imageUri ->
+        if (imageUri != null) {
+            val caption = draft.trim()
+            val sent = sendMmsImageMessage(
+                context = context,
+                address = conversation.address,
+                threadId = conversation.threadId,
+                imageUri = imageUri,
+                caption = caption
+            )
+            if (sent) {
+                if (caption.isNotEmpty()) {
+                    lastSentBody = caption
+                    lastSentAt = System.currentTimeMillis()
+                }
+                draft = ""
+            } else {
+                dialogMessage = "The image couldn't be sent. Check your mobile data, MMS settings, and try again."
+            }
+        }
+    }
     val sendSmsPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1352,7 +1430,7 @@ private fun ConversationDetailScreen(
                     ConversationActionIcon(
                         icon = Icons.Default.Image,
                         description = "Add image",
-                        onClick = { dialogMessage = "Image sharing isn't available yet." }
+                        onClick = { imagePickerLauncher.launch("image/*") }
                     )
                     IconButton(onClick = { overflowOpen = !overflowOpen }) {
                         Icon(Icons.Default.MoreHoriz, contentDescription = "More options", tint = Color.White)

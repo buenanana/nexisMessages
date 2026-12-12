@@ -12,8 +12,8 @@ android {
         applicationId = "com.nexis.messages"
         minSdk = 29
         targetSdk = 35
-        versionCode = 44
-        versionName = "0.1.43"
+        versionCode = 45
+        versionName = "0.1.44"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -53,6 +53,7 @@ android {
 }
 
 dependencies {
+    implementation("com.klinkerapps:android-smsmms:5.2.6")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
