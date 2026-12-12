@@ -17,6 +17,7 @@ import android.net.Uri
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
 import android.provider.Telephony
+import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -230,7 +231,13 @@ private fun MessagesApp() {
             conversation = selectedConversation!!,
             onBack = { selectedConversation = null }
         )
-        showCompose -> NewMessageScreen(onBack = { showCompose = false })
+        showCompose -> NewMessageScreen(
+            onBack = { showCompose = false },
+            onStartConversation = { conversation ->
+                selectedConversation = conversation
+                showCompose = false
+            }
+        )
         else -> ConversationsScreen(
             selectedTab = selectedTab,
             conversationsFromSms = smsConversations,
@@ -1326,8 +1333,72 @@ private fun ConversationActionIcon(
 }
 
 @Composable
-private fun NewMessageScreen(onBack: () -> Unit) {
+private fun NewMessageScreen(
+    onBack: () -> Unit,
+    onStartConversation: (ConversationPreview) -> Unit
+) {
+    val context = LocalContext.current
     var recipient by remember { mutableStateOf("") }
+    var selectedContactName by remember { mutableStateOf<String?>(null) }
+    var dialogMessage by remember { mutableStateOf<String?>(null) }
+
+    val contactPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val contactUri = result.data?.data
+            if (contactUri != null) {
+                runCatching {
+                    context.contentResolver.query(
+                        contactUri,
+                        arrayOf(
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER
+                        ),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val name = cursor.getString(0).orEmpty()
+                            val number = cursor.getString(1).orEmpty()
+                            name to number
+                        } else null
+                    }
+                }.onSuccess { contact ->
+                    if (contact != null && contact.second.isNotBlank()) {
+                        selectedContactName = contact.first.ifBlank { null }
+                        recipient = contact.second
+                    } else {
+                        dialogMessage = "That contact doesn't have a phone number."
+                    }
+                }.onFailure {
+                    dialogMessage = "The selected contact couldn't be opened."
+                }
+            }
+        }
+    }
+
+    fun continueToConversation() {
+        val address = recipient.trim()
+        if (address.isBlank()) {
+            dialogMessage = "Enter a phone number or choose someone from your contacts."
+            return
+        }
+        runCatching {
+            val threadId = Telephony.Threads.getOrCreateThreadId(context, address)
+            ConversationPreview(
+                name = selectedContactName ?: address,
+                message = "",
+                time = "",
+                threadId = threadId,
+                address = address
+            )
+        }.onSuccess(onStartConversation)
+            .onFailure {
+                dialogMessage = "That phone number couldn't be used. Check it and try again."
+            }
+    }
 
     Column(
         modifier = Modifier
@@ -1378,19 +1449,65 @@ private fun NewMessageScreen(onBack: () -> Unit) {
             Spacer(modifier = Modifier.height(8.dp))
             OutlinedTextField(
                 value = recipient,
-                onValueChange = { recipient = it },
+                onValueChange = {
+                    recipient = it
+                    selectedContactName = null
+                },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Name or phone number") },
+                placeholder = { Text("Phone number") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "Contact selection and message composition will be added with the messaging engine.",
-                fontSize = 14.sp,
-                lineHeight = 21.sp,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f)
-            )
+            if (selectedContactName != null) {
+                Text(
+                    text = selectedContactName.orEmpty(),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+                    modifier = Modifier.padding(start = 4.dp, top = 6.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(
+                onClick = {
+                    contactPicker.launch(
+                        Intent(
+                            Intent.ACTION_PICK,
+                            ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                        )
+                    )
+                }
+            ) {
+                Text(
+                    text = "CHOOSE FROM CONTACTS",
+                    fontSize = 12.sp,
+                    letterSpacing = 0.6.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+            Button(
+                onClick = { continueToConversation() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "CONTINUE",
+                    fontSize = 12.sp,
+                    letterSpacing = 1.sp
+                )
+            }
         }
+    }
+
+    if (dialogMessage != null) {
+        AlertDialog(
+            onDismissRequest = { dialogMessage = null },
+            confirmButton = {
+                TextButton(onClick = { dialogMessage = null }) {
+                    Text("OK")
+                }
+            },
+            text = { Text(dialogMessage.orEmpty()) }
+        )
     }
 }
