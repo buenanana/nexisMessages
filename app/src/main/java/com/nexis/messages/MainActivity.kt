@@ -256,6 +256,7 @@ private fun ConversationsScreen(
     onNewMessage: () -> Unit,
     onOpenConversation: (ConversationPreview) -> Unit
 ) {
+    val context = LocalContext.current
     val tabs = listOf("threads", "spam")
     val tabWidths = remember { mutableStateListOf(0, 0) }
     val conversations = remember { mutableStateListOf<ConversationPreview>() }
@@ -312,8 +313,8 @@ private fun ConversationsScreen(
                                         .clickable {
                                             menuExpanded = false
                                             if (item == "mark all as read") {
-                                                conversations.indices.forEach { index ->
-                                                    conversations[index] = conversations[index].copy(unreadCount = 0)
+                                                scope.launch {
+                                                    markAllSmsAsRead(context)
                                                 }
                                                 selectedConversations.clear()
                                                 selectionMode = false
@@ -521,6 +522,43 @@ private fun SmsPermissionScreen(onRequestPermission: () -> Unit) {
         Spacer(Modifier.height(24.dp))
         Button(onClick = onRequestPermission) { Text("ALLOW SMS ACCESS") }
     }
+}
+
+private suspend fun markSmsThreadAsRead(context: Context, threadId: Long) {
+    if (threadId < 0L) return
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val values = ContentValues().apply {
+                put(Telephony.Sms.READ, 1)
+                put(Telephony.Sms.SEEN, 1)
+            }
+            context.contentResolver.update(
+                Telephony.Sms.CONTENT_URI,
+                values,
+                "${Telephony.Sms.THREAD_ID} = ? AND ${Telephony.Sms.READ} = 0",
+                arrayOf(threadId.toString())
+            )
+        }
+    }
+    context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
+}
+
+private suspend fun markAllSmsAsRead(context: Context) {
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val values = ContentValues().apply {
+                put(Telephony.Sms.READ, 1)
+                put(Telephony.Sms.SEEN, 1)
+            }
+            context.contentResolver.update(
+                Telephony.Sms.CONTENT_URI,
+                values,
+                "${Telephony.Sms.READ} = 0",
+                null
+            )
+        }
+    }
+    context.sendBroadcast(Intent(ACTION_SMS_DATABASE_CHANGED).setPackage(context.packageName))
 }
 
 private fun loadSmsConversations(context: android.content.Context): List<ConversationPreview> {
@@ -931,6 +969,11 @@ private fun ConversationDetailScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    LaunchedEffect(conversation.threadId) {
+        if (conversation.threadId >= 0L) {
+            markSmsThreadAsRead(context, conversation.threadId)
+        }
+    }
     var pendingMessage by remember { mutableStateOf<String?>(null) }
     var lastSentBody by remember { mutableStateOf<String?>(null) }
     var lastSentAt by remember { mutableStateOf(0L) }
