@@ -751,7 +751,7 @@ private fun sendSmsMessage(context: Context, address: String, body: String): Boo
     if (address.isBlank() || body.isBlank()) return false
     var messageUri: Uri? = null
     return try {
-        val threadId = Telephony.Sms.getOrCreateThreadId(context, address)
+        val threadId = Telephony.Threads.getOrCreateThreadId(context, address)
         val values = ContentValues().apply {
             put(Telephony.Sms.THREAD_ID, threadId)
             put(Telephony.Sms.ADDRESS, address)
