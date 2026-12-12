@@ -7,9 +7,12 @@ on:
     branches: [ "main" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build debug APK
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -22,20 +25,55 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Decode release keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NEXISONE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "NEXISONE_KEYSTORE_BASE64 is not configured."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nexis-one-release.jks"
+          test -s "$RUNNER_TEMP/nexis-one-release.jks"
 
-      - name: Build debug APK
+      - name: Build signed release APK
+        if: github.event_name != 'pull_request'
+        env:
+          NEXISONE_KEYSTORE_PATH: ${{ runner.temp }}/nexis-one-release.jks
+          NEXISONE_SIGNING_PASSWORD: ${{ secrets.NEXISONE_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$NEXISONE_SIGNING_PASSWORD" ]; then
+            echo "NEXISONE_SIGNING_PASSWORD is not configured."
+            exit 1
+          fi
+          gradle assembleRelease
+
+      - name: Build debug APK for pull requests
+        if: github.event_name == 'pull_request'
         run: gradle assembleDebug
 
-      - name: Upload APK
+      - name: Verify release APK signature
+        if: github.event_name != 'pull_request'
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed release APK
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: nexisMessages-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: nexisMessages-release
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
